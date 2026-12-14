@@ -569,6 +569,7 @@ const community = require('./community')({route,authUser,sendJson,readBody,store
 const campusLive = require('./campus/presence')({authUser,store,namespace:community.namespace});
 require('./questions')({ route, authUser, sendJson, readBody });
 const exploration = require('./exploration')({ route, authUser, sendJson, readBody, store, getAiConfig, providers: AI_PROVIDERS });
+const explorationCollab = require('./exploration/collab')({ store });
 
 /* 管理员后台最后挂载：它要用到 cleanPresence，也要保证 authUser 已带上封号判定 */
 const admin = require('./admin')({ route, authUser, sendJson, readBody, store, cleanPresence });
@@ -647,7 +648,7 @@ const server = http.createServer(async (req, res) => {
           let status=200, headers={}, body='';
           const reply={headersSent:false, writeHead(code,value){status=code;headers=value;this.headersSent=true;}, end(value){body=value;}};
           await store.run(() => r.handler(req,reply), {
-            readOnly: urlPath.startsWith('/api/ai/') || urlPath === '/api/exploration/plan' || urlPath === '/api/exploration/explain',
+            readOnly: urlPath.startsWith('/api/ai/') || urlPath === '/api/exploration/plan' || urlPath === '/api/exploration/explain' || urlPath === '/api/exploration/shared',
             commit: () => status < 400
           });
           res.writeHead(status,headers); res.end(body);
@@ -662,7 +663,9 @@ const server = http.createServer(async (req, res) => {
   serveStatic(req, res);
 });
 
-studyRooms.attach(campusLive.attach(community.attach(server)));
+const communityNs = campusLive.attach(community.attach(server));
+studyRooms.attach(communityNs);
+explorationCollab.attach(communityNs);
 /* 挑战开始时要把双方拉进同一间「擂台房」——3D 侧就位后靠这间房互相看见对方的动作。
  * 房间的生命周期归 presence 管（有人就位才建，人走光就散），这里只把「挑战变了」告诉它：
  * 挑战与同场用的是同一个登录态，uid 就是两边的公共键。 */
@@ -692,5 +695,5 @@ if (require.main === module) start().then(() => {
 
 
 
-if (require.main === module) process.on('SIGTERM', async () => { server.close(); campusLive.close(); studyRooms.close(); await integrations.close(); await community.close(); await store.close(); process.exit(0); });
-module.exports = { server, integrations, community,studyRooms,campusLive, admin, exploration, start, routes };
+if (require.main === module) process.on('SIGTERM', async () => { server.close(); explorationCollab.close(); campusLive.close(); studyRooms.close(); await integrations.close(); await community.close(); await store.close(); process.exit(0); });
+module.exports = { server, integrations, community,studyRooms,campusLive, admin, exploration, explorationCollab, start, routes };

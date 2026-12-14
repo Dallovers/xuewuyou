@@ -1,6 +1,7 @@
 /*
- * B 角色 · 自主探究工作区总控
- * 负责：工作区状态、三维交互、拖动调参、撤销、曲线、回放、AI/保存入口与资源释放。
+ * 学无忧 · 自主探究实验室总控（5 模型统一版）
+ * 负责：工作区状态、工作室级 PBR 三维交互、参数编辑、撤销、曲线与结果、
+ * 预设与教学检测、双轮 AI 规划/解释、云端保存/删除/分享、Markdown 实验报告导出与双人 Socket.IO 协作。
  */
 import {
   createDefaultScene, cloneScene, MODEL_SPECS, degToRad, radToDeg,
@@ -8,21 +9,62 @@ import {
 } from './contract.js';
 import { createStore, proposePosition } from './state.js';
 import { createModelHost } from './model-host.js';
-import { createServices, ApiError, UnavailableError, SessionChangedError, currentSessionKey } from './services.js';
+import {
+  createServices, ApiError, UnavailableError, SessionChangedError,
+  currentSessionKey, currentToken, resolveApiBase
+} from './services.js';
 import { createView3D } from './view3d.js';
 import { createCharts } from './charts.js';
 
 const $ = (id) => document.getElementById(id);
 const el = {};
 [
-  'modelStatus', 'apiStatus', 'saveStatus', 'btnBack', 'btnHelp', 'presetList', 'objectCount',
-  'objectList', 'btnAddObject', 'sceneTitle', 'stage3d', 'stageHint', 'toast', 'btnRun',
-  'btnPause', 'btnReset', 'speed', 'clock', 'btnUndo', 'timeline', 'timelineInfo',
-  'chart', 'chartTitle', 'resultBox', 'btnCompare', 'selectedId', 'paramEditor', 'envEditor', 'aiInput',
-  'btnPlan', 'btnExplain', 'aiOutput', 'noteQuestion', 'notePrediction', 'noteConclusion',
-  'btnAutoNote', 'btnSave', 'btnSaveLocal', 'btnOpen', 'btnCopy', 'btnExport', 'importFile',
-  'recordList', 'saveNotice', 'helpModal', 'btnCloseHelp'
+  'modelStatus', 'apiStatus', 'collabBadge', 'saveStatus', 'btnLesson', 'btnCollab', 'btnBack', 'btnHelp',
+  'shareBanner', 'presetList', 'objectCount', 'objectList', 'btnAddObject', 'sceneTitle', 'stage3d',
+  'stageHint', 'toast', 'btnRun', 'btnPause', 'btnReset', 'speed', 'clock', 'btnUndo', 'timeline',
+  'timelineInfo', 'chart', 'chartTitle', 'resultBox', 'btnCompare', 'selectedId', 'paramEditor',
+  'envEditor', 'aiQuickChips', 'aiInput', 'btnPlan', 'btnExplain', 'aiOutput', 'noteQuestion',
+  'notePrediction', 'noteConclusion', 'btnAutoNote', 'btnSave', 'btnSaveLocal', 'btnOpen', 'btnShare',
+  'btnCopy', 'btnExportReport', 'btnExport', 'importFile', 'recordList', 'saveNotice',
+  'lessonModal', 'btnCloseLesson', 'lessonContent', 'collabModal', 'btnCloseCollab',
+  'btnCollabCreate', 'collabCodeInput', 'btnCollabJoin', 'collabRoomInfo', 'btnCollabClaim',
+  'btnCollabLeave', 'helpModal', 'btnCloseHelp'
 ].forEach(id => { el[id] = $(id); });
+
+const CHART_TITLES = {
+  pendulum: '角度曲线 θ(t)',
+  matrix2d: '变换过程',
+  'spring-cart': '位移曲线 x(t)',
+  'surface-integral': '黎曼和与精确积分对照',
+  sorting: '排序步骤柱状图'
+};
+
+const QUICK_PROMPTS = {
+  pendulum: [
+    '创建两个摆长分别为 1 米和 2 米的单摆，初始角都是 10 度',
+    '把左边摆长改成 1.5 米',
+    '把重力改成 3.71',
+    '请解释两个单摆周期不同的原因，并引用当前参数与观测数据'
+  ],
+  matrix2d: [
+    '创建把向量逆时针旋转 90 度的矩阵示例',
+    '把矩阵改成 [[2,0],[0,0.5]]',
+    '解释当前矩阵的行列式、秩和可逆性几何意义'
+  ],
+  'spring-cart': [
+    '把 spring-1 的劲度系数改成 64',
+    '把 spring-2 的阻尼系数改成 2.5',
+    '解释两辆弹簧小车的周期和机械能差异'
+  ],
+  'surface-integral': [
+    '把网格划分数改成 20',
+    '解释当前中点黎曼和与精确积分值的误差来源'
+  ],
+  sorting: [
+    '把排序算法切换成快速排序',
+    '解释当前排序算法的比较与交换次数特点'
+  ]
+};
 
 let modelId = 'pendulum';
 let store = createStore(createDefaultScene(modelId));
@@ -39,19 +81,25 @@ let previousRun = null;
 let currentRunConfig = cloneScene(scene);
 let lastSnapshotTime = -1;
 let latestSample = null;
+let lastAiAnswer = '';
 let currentRecordId = null;
 let currentRevision = null;
 let recordSource = 'cloud';
-let lastSavePayload = null;
+let sharedReadOnly = false;
 let bootCount = 0;
 let rebuildToken = 0;
 let loadRequestSeq = 0;
 let listRequestSeq = 0;
 let dragTheta = null;
-let dragResume = false;
 let lastChartAt = 0;
 let lastResultAt = 0;
 let disposed = false;
+
+// 双人协作状态
+let collabSocket = null;
+let collabRoom = null; // { code, version, controllerUid, hostUid, members }
+let collabSelfUid = null;
+let applyingRemote = false;
 
 const charts = createCharts({ canvas: el.chart, resultBox: el.resultBox });
 const modelHost = createModelHost({
@@ -74,7 +122,6 @@ const view3d = createView3D({
   onSelect(id) { selectObject(id); },
   onDragAngle(id, theta, start) {
     if (start) {
-      dragResume = running;
       running = false;
       updateRunButtons();
       dragTheta = null;
@@ -92,7 +139,7 @@ const view3d = createView3D({
       toast(`初始角已更新为 ${radToDeg(dragTheta).toFixed(1)}°，请重新运行`);
     }
     dragTheta = null;
-    el.stageHint.textContent = '点击组件选中 · 暂停后拖动摆球改变初始角 · 滚轮缩放';
+    el.stageHint.textContent = '点击选中 · 拖摆球调初始角 · 拖空白处环绕视角 · 滚轮缩放 · 双击复位';
   },
   onError(message) {
     el.stage3d.style.display = 'none';
@@ -100,12 +147,18 @@ const view3d = createView3D({
   }
 });
 
-function toast(message, duration = 2600) {
+function toast(message, duration = 2800) {
   el.toast.textContent = message;
   el.toast.hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => { el.toast.hidden = true; }, duration);
 }
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+}
+
+function setSaveStatus(text) { el.saveStatus.textContent = text; }
 
 function updateRunButtons() {
   el.btnRun.disabled = running;
@@ -124,7 +177,7 @@ function selectObject(id) {
 
 function showBobPreview(id, theta) {
   const object = scene.objects.find(item => item.id === id);
-  if (!object) return;
+  if (!object || object.kind !== 'pendulum') return;
   const pivot = [object.position[0], object.position[1] + 3, object.position[2]];
   const position = [pivot[0] + object.params.length * Math.sin(theta), pivot[1] - object.params.length * Math.cos(theta), pivot[2]];
   const objects = latestSample && Array.isArray(latestSample.objects)
@@ -181,12 +234,7 @@ async function rebuild({ notify = false, snapshot = null } = {}) {
       toast(`快照恢复失败：${error.message}`);
     }
   }
-  if (notify) toast('配置已修改，已开始新一轮实验；上一轮曲线以虚线保留');
-}
-
-function resetRun(notify = false) {
-  previousRun = previousRun && previousRun.samples && previousRun.samples.length ? previousRun : null;
-  rebuild({ notify });
+  if (notify) toast('配置已修改，已开始新一轮实验；上一轮数据保留用于对照');
 }
 
 function recordFrame(sample) {
@@ -223,7 +271,7 @@ function frame(now) {
     charts.setPrevious(previousRun);
     lastChartAt = now;
   }
-  if (now - lastResultAt > 250) {
+  if (now - lastResultAt > 200) {
     charts.renderResults(sample);
     lastResultAt = now;
   }
@@ -233,24 +281,28 @@ function frame(now) {
   if (simTime >= scene.measurement.duration) {
     running = false;
     updateRunButtons();
+    charts.renderResults(sample);
     toast(`本轮采样已达 ${scene.measurement.duration} 秒上限`);
+    emitCollabRunState(false);
   }
   if (!disposed && running) rafId = requestAnimationFrame(frame);
 }
 
-function start() {
+function start(fromRemote = false) {
   if (running) return;
   if (simTime >= scene.measurement.duration) rebuild({ notify: false });
   running = true;
   lastFrame = performance.now();
   updateRunButtons();
   rafId = requestAnimationFrame(frame);
+  if (!fromRemote) emitCollabRunState(true);
 }
 
-function pause() {
+function pause(fromRemote = false) {
   running = false;
   cancelAnimationFrame(rafId);
   updateRunButtons();
+  if (!fromRemote) emitCollabRunState(false);
 }
 
 function updateTimeline() {
@@ -262,55 +314,42 @@ function updateTimeline() {
 
 /* ---------------- 界面渲染 ---------------- */
 
+function renderQuickChips() {
+  const list = QUICK_PROMPTS[modelId] || [];
+  el.aiQuickChips.innerHTML = '';
+  list.forEach((prompt) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip-btn';
+    btn.textContent = prompt.length > 22 ? `${prompt.slice(0, 22)}…` : prompt;
+    btn.title = prompt;
+    btn.addEventListener('click', () => { el.aiInput.value = prompt; el.aiInput.focus(); });
+    el.aiQuickChips.appendChild(btn);
+  });
+}
+
 function renderPresetList() {
-  const presets = [
-    {
-      label: '两摆对照 · 1 m / 2 m',
-      modelId: 'pendulum',
-      build() { return createDefaultScene('pendulum', '比较两种摆长'); }
-    },
-    {
-      label: '月球重力 · 1.62 m/s²',
-      modelId: 'pendulum',
-      build() {
-        const next = createDefaultScene('pendulum', '月球上的单摆');
-        next.objects = [next.objects[0]];
-        next.environment.gravity = 1.62;
-        return next;
-      }
-    },
-    {
-      label: '阻尼观察 · 0.20 s⁻¹',
-      modelId: 'pendulum',
-      build() {
-        const next = createDefaultScene('pendulum', '阻尼单摆');
-        next.objects = [next.objects[0]];
-        next.objects[0].params.damping = 0.2;
-        return next;
-      }
-    },
-    {
-      label: '矩阵 · 90° 旋转',
-      modelId: 'matrix2d',
-      build() { return createDefaultScene('matrix2d', '矩阵旋转示例'); }
-    },
-    {
-      label: '矩阵 · Y 轴镜像',
-      modelId: 'matrix2d',
-      build() {
-        const next = createDefaultScene('matrix2d', '矩阵镜像示例');
-        next.objects[0].params.matrix = [[1, 0], [0, -1]];
-        return next;
-      }
-    }
-  ];
+  const official = modelHost.getPresets();
+  const list = official.length
+    ? official.map((p) => ({ id: p.id, label: p.label, modelId: p.modelId, description: p.description || '', build: () => cloneScene(p.scene) }))
+    : [
+        { id: 'fallback-pendulum', label: '单摆 · 摆长对照（1 m / 2 m）', modelId: 'pendulum', description: '', build: () => createDefaultScene('pendulum', '比较两种摆长') },
+        { id: 'fallback-matrix', label: '矩阵 · 90° 旋转', modelId: 'matrix2d', description: '', build: () => createDefaultScene('matrix2d', '矩阵旋转示例') },
+        { id: 'fallback-spring', label: '弹簧 · 无阻尼与阻尼对照', modelId: 'spring-cart', description: '', build: () => createDefaultScene('spring-cart', '弹簧振子对照') },
+        { id: 'fallback-surface', label: '二重积分 · 抛物面', modelId: 'surface-integral', description: '', build: () => createDefaultScene('surface-integral', '抛物面二重积分') },
+        { id: 'fallback-sort', label: '排序 · 冒泡排序演示', modelId: 'sorting', description: '', build: () => createDefaultScene('sorting', '冒泡排序可视化') }
+      ];
+
   el.presetList.innerHTML = '';
-  presets.forEach((preset) => {
+  list.forEach((preset) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'preset-item';
-    button.innerHTML = `<span>${preset.label}</span><span aria-hidden="true">›</span>`;
+    button.title = preset.description || preset.label;
+    button.innerHTML = `<span>${escapeHtml(preset.label)}</span><span aria-hidden="true">›</span>`;
     button.addEventListener('click', () => {
+      sharedReadOnly = false;
+      el.shareBanner.hidden = true;
       if (modelId !== preset.modelId) switchModel(preset.modelId, false);
       const next = preset.build();
       store.replace(next, { source: 'preset' });
@@ -318,6 +357,8 @@ function renderPresetList() {
       currentRevision = null;
       recordSource = 'cloud';
       setSaveStatus('未保存');
+      const lesson = modelHost.getLesson(preset.modelId);
+      if (lesson && !el.noteQuestion.value.trim()) el.noteQuestion.value = lesson.researchQuestion || '';
       toast(`已载入案例：${preset.label}`);
     });
     el.presetList.appendChild(button);
@@ -330,10 +371,14 @@ function renderObjectList() {
   scene.objects.forEach((object) => {
     const item = document.createElement('div');
     item.className = `object-item ${object.id === selectedId ? 'selected' : ''}`;
-    const meta = scene.modelId === 'pendulum'
-      ? `L=${object.params.length.toFixed(2)} m · θ₀=${radToDeg(object.params.theta0).toFixed(1)}°`
-      : `${object.params.vectors.length} 个向量`;
-    item.innerHTML = `<span><span class="obj-name">${object.id}</span><br><span class="obj-meta">${meta}</span></span>`;
+    let meta = '';
+    if (scene.modelId === 'pendulum') meta = `L=${object.params.length.toFixed(2)} m · θ₀=${radToDeg(object.params.theta0).toFixed(1)}°`;
+    else if (scene.modelId === 'matrix2d') meta = `${object.params.vectors.length} 个向量`;
+    else if (scene.modelId === 'spring-cart') meta = `m=${object.params.mass} kg · k=${object.params.stiffness} N/m · c=${object.params.damping}`;
+    else if (scene.modelId === 'surface-integral') meta = `${object.params.fnId} · ${object.params.gridN}×${object.params.gridN}`;
+    else meta = `${object.params.algorithm} · ${object.params.values.length} 个元素`;
+
+    item.innerHTML = `<span><span class="obj-name">${escapeHtml(object.id)}</span><br><span class="obj-meta">${escapeHtml(meta)}</span></span>`;
     item.addEventListener('click', () => selectObject(object.id));
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -355,14 +400,14 @@ function renderObjectList() {
   });
 }
 
-function numberInput({ label, unit, min, max, step, value, display }) {
+function numberInput({ label, unit, min, max, step, value, display, integer }) {
   const row = document.createElement('div');
   row.className = 'param-row';
   const shown = display === 'deg' ? radToDeg(value) : value;
-  const decimals = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
+  const decimals = integer || step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
   const shownValue = Number(shown).toFixed(decimals);
   row.innerHTML = `
-    <div class="param-head"><span>${label}</span><span class="unit">${display === 'deg' ? '°' : unit} · ${min}–${max}</span></div>
+    <div class="param-head"><span>${escapeHtml(label)}</span><span class="unit">${escapeHtml(display === 'deg' ? '°' : unit)} · ${min}–${max}</span></div>
     <input type="range" min="${min}" max="${max}" step="${step}" value="${shownValue}">
     <input type="number" min="${min}" max="${max}" step="${step}" value="${shownValue}">
     <div class="param-error" hidden></div>`;
@@ -375,8 +420,8 @@ function numberInput({ label, unit, min, max, step, value, display }) {
     row,
     getValue() {
       const raw = Number(input.value);
-      if (!Number.isFinite(raw) || raw < min || raw > max) {
-        error.textContent = `${label} 应在 ${min}–${max} ${display === 'deg' ? '°' : unit} 之间`;
+      if (!Number.isFinite(raw) || raw < min || raw > max || (integer && !Number.isInteger(raw))) {
+        error.textContent = `${label} 应在 ${min}–${max} ${display === 'deg' ? '°' : unit} 之间${integer ? '（整数）' : ''}`;
         error.hidden = false;
         return null;
       }
@@ -397,25 +442,12 @@ function renderParamEditor() {
   el.paramEditor.innerHTML = '';
   const spec = MODEL_SPECS[modelId];
 
-  if (modelId === 'pendulum') {
-    Object.entries(spec.params).forEach(([name, def]) => {
-      const displayDef = def.display === 'deg'
-        ? { ...def, min: Number(radToDeg(def.min).toFixed(1)), max: Number(radToDeg(def.max).toFixed(1)), step: 0.1 }
-        : def;
-      const { row, getValue } = numberInput({ ...displayDef, value: object.params[name] });
-      row.querySelectorAll('input').forEach(input => input.addEventListener('change', () => {
-        const value = getValue();
-        if (value == null) return;
-        try { store.commit([{ type: 'set-param', targetId: object.id, name, value }], { source: 'manual' }); }
-        catch (error) { toast(`参数未应用：${error.message}`); }
-      }));
-      el.paramEditor.appendChild(row);
-    });
-  } else {
-    [['matrix', '变换矩阵 A（2×2）'], ['vectors', '输入向量（1–4 个）']].forEach(([name, label]) => {
+  Object.entries(spec.params).forEach(([name, def]) => {
+    if (def.type === 'matrix' || def.type === 'vectors' || def.type === 'number-array') {
       const wrapper = document.createElement('div');
       wrapper.className = 'param-row';
-      wrapper.innerHTML = `<div class="param-head"><span>${label}</span></div><textarea class="matrix-input" spellcheck="false">${JSON.stringify(object.params[name])}</textarea><div class="param-error" hidden></div>`;
+      const label = def.type === 'matrix' ? '变换矩阵 A（2×2）' : def.type === 'vectors' ? '输入向量（1–4 个）' : def.label;
+      wrapper.innerHTML = `<div class="param-head"><span>${escapeHtml(label)}</span></div><textarea class="matrix-input" spellcheck="false">${escapeHtml(JSON.stringify(object.params[name]))}</textarea><div class="param-error" hidden></div>`;
       const textarea = wrapper.querySelector('textarea');
       const error = wrapper.querySelector('.param-error');
       textarea.addEventListener('change', () => {
@@ -435,14 +467,41 @@ function renderParamEditor() {
         }
       });
       el.paramEditor.appendChild(wrapper);
-    });
-  }
+    } else if (def.type === 'enum') {
+      const wrapper = document.createElement('div');
+      wrapper.className = 'param-row';
+      const opts = def.options.map((opt) => {
+        const val = typeof opt === 'string' ? opt : opt.value;
+        const txt = typeof opt === 'string' ? opt : opt.label;
+        return `<option value="${escapeHtml(val)}" ${object.params[name] === val ? 'selected' : ''}>${escapeHtml(txt)}</option>`;
+      }).join('');
+      wrapper.innerHTML = `<div class="param-head"><span>${escapeHtml(def.label)}</span></div><select class="param-select">${opts}</select>`;
+      const sel = wrapper.querySelector('select');
+      sel.addEventListener('change', () => {
+        try { store.commit([{ type: 'set-param', targetId: object.id, name, value: sel.value }], { source: 'manual' }); }
+        catch (error) { toast(`参数未应用：${error.message}`); }
+      });
+      el.paramEditor.appendChild(wrapper);
+    } else {
+      const displayDef = def.display === 'deg'
+        ? { ...def, min: Number(radToDeg(def.min).toFixed(1)), max: Number(radToDeg(def.max).toFixed(1)), step: 0.1 }
+        : def;
+      const { row, getValue } = numberInput({ ...displayDef, value: object.params[name] });
+      row.querySelectorAll('input').forEach(input => input.addEventListener('change', () => {
+        const value = getValue();
+        if (value == null) return;
+        try { store.commit([{ type: 'set-param', targetId: object.id, name, value }], { source: 'manual' }); }
+        catch (error) { toast(`参数未应用：${error.message}`); }
+      }));
+      el.paramEditor.appendChild(row);
+    }
+  });
 }
 
 function renderEnvEditor() {
   el.envEditor.innerHTML = '';
   if (modelId !== 'pendulum') {
-    el.envEditor.innerHTML = '<p class="empty-hint">矩阵场景的环境参数为空对象 {}。</p>';
+    el.envEditor.innerHTML = '<p class="empty-hint">当前模型的环境参数为空对象 {}。</p>';
     return;
   }
   const def = MODEL_SPECS.pendulum.environment.gravity;
@@ -461,7 +520,79 @@ function renderAll() {
   renderObjectList();
   renderParamEditor();
   renderEnvEditor();
+  renderQuickChips();
   updateRunButtons();
+}
+
+/* ---------------- 教学引导与随堂检测（Phase 1 & 3） ---------------- */
+
+function openLessonModal() {
+  const lesson = modelHost.getLesson(modelId);
+  if (!lesson) {
+    el.lessonContent.innerHTML = '<h2>教学引导</h2><p class="empty-hint">当前模型暂无教学引导（请确认已加载正式 C 模块）。</p>';
+    el.lessonModal.hidden = false;
+    return;
+  }
+  const quiz = lesson.quiz;
+  el.lessonContent.innerHTML = `
+    <span class="lesson-badge">${escapeHtml(lesson.subject || '自主探究')}</span>
+    <h2>${escapeHtml(lesson.title)}</h2>
+    <div class="lesson-block">
+      <h4>研究问题与实验前预测</h4>
+      <p><strong>研究问题：</strong>${escapeHtml(lesson.researchQuestion)}</p>
+      <p><strong>预测引导：</strong>${escapeHtml(lesson.predictionPrompt || '')}</p>
+    </div>
+    <div class="lesson-block">
+      <h4>探究步骤与观察要点</h4>
+      <ol>${(lesson.steps || []).map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+      <ul>${(lesson.observationPoints || []).map(p => `<li>${escapeHtml(p)}</li>`).join('')}</ul>
+    </div>
+    <div class="lesson-block">
+      <h4>公式条件与模型假设</h4>
+      <ul>${(lesson.formulaConditions || []).map(f => `<li><strong>${escapeHtml(f.name)}：</strong><code>${escapeHtml(f.formula)}</code> — ${escapeHtml(f.conditions)}</li>`).join('')}</ul>
+      <ul>${(lesson.assumptions || []).map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul>
+    </div>
+    ${quiz ? `
+    <div class="lesson-block" id="quizBox">
+      <h4>随堂检测（${escapeHtml(quiz.knowledgePoint || '概念核对')}）</h4>
+      <p>${escapeHtml(quiz.question)}</p>
+      <div class="quiz-options">
+        ${quiz.options.map((opt, idx) => `
+          <label class="quiz-opt">
+            <input type="radio" name="explorationQuizOpt" value="${idx}">
+            <span>${['A', 'B', 'C', 'D'][idx]}. ${escapeHtml(opt)}</span>
+          </label>`).join('')}
+      </div>
+      <button type="button" id="btnSubmitLessonQuiz" class="primary">提交随堂检测</button>
+      <div id="quizFeedback"></div>
+    </div>` : ''}
+  `;
+  const submitBtn = document.getElementById('btnSubmitLessonQuiz');
+  if (submitBtn && quiz) {
+    submitBtn.addEventListener('click', async () => {
+      const chosen = el.lessonContent.querySelector('input[name="explorationQuizOpt"]:checked');
+      if (!chosen) { toast('请先选择一个选项'); return; }
+      const idx = Number(chosen.value);
+      const fb = document.getElementById('quizFeedback');
+      submitBtn.disabled = true;
+      try {
+        const res = await services.submitQuiz(quiz.id, idx);
+        const syncNote = res.correct
+          ? (res.coinsGained > 0 ? `已计入学习记录并奖励 +${res.coinsGained} 学习币（当前余额 ${res.walletBalance}）` : '已计入学习记录（本题今日学习币已领取）')
+          : '已自动记入主站错题本与 FSRS 智能复习队列';
+        fb.className = `quiz-feedback ${res.correct ? 'ok' : 'err'}`;
+        fb.innerHTML = `<strong>${res.correct ? '回答正确 ✓' : `回答有误（正确答案 ${escapeHtml(res.answerKey)}）`}</strong> · ${escapeHtml(syncNote)}<br>${escapeHtml(res.explanation)}`;
+      } catch (error) {
+        // 未登录或离线时本地判分并明确提示
+        const ok = idx === quiz.answerIndex;
+        fb.className = `quiz-feedback ${ok ? 'ok' : 'err'}`;
+        fb.innerHTML = `<strong>${ok ? '回答正确 ✓（本机判分）' : `回答有误（正确答案 ${escapeHtml(quiz.answerKey)}，本机判分）`}</strong> · 登录后可同步错题本与学习币<br>${escapeHtml(quiz.explanation)}`;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  }
+  el.lessonModal.hidden = false;
 }
 
 /* ---------------- 模型切换与状态同步 ---------------- */
@@ -474,35 +605,64 @@ function switchModel(next, keepName = true) {
     button.classList.toggle('active', button.dataset.model === next);
   });
   previousRun = null;
+  samples = [];
   currentRecordId = null;
   currentRevision = null;
   recordSource = 'cloud';
-  store.replace(createDefaultScene(next, keepName ? scene.title : '自主探究'), { source: 'model-switch' });
+  sharedReadOnly = false;
+  el.shareBanner.hidden = true;
+  hideSaveNotice();
+  store.replace(createDefaultScene(next, keepName ? scene.title : MODEL_SPECS[next].label + '探究'), { source: 'model-switch' });
   selectedId = store.getScene().objects[0].id;
   charts.setModel(next);
-  el.chartTitle.textContent = next === 'pendulum' ? '角度曲线' : '变换过程';
+  el.chartTitle.textContent = CHART_TITLES[next] || '结果曲线';
 }
 
 store.subscribe(({ scene: nextScene, meta }) => {
   scene = nextScene;
   if (!scene.objects.some(item => item.id === selectedId)) selectedId = scene.objects[0].id;
-  if (meta.source === 'model-switch' || meta.source === 'record' || meta.source === 'import') {
+  const prevModelId = currentRunConfig ? currentRunConfig.modelId : modelId;
+  const sameModel = prevModelId === scene.modelId;
+  const preservedPrev = (meta.runtimeChange && sameModel && samples.length && meta.source !== 'model-switch' && meta.source !== 'record' && meta.source !== 'import')
+    ? {
+      samples: samples.slice(),
+      config: cloneScene(currentRunConfig),
+      observations: charts.summarize(latestSample)
+    }
+    : null;
+  if (meta.source === 'model-switch' || meta.source === 'record' || meta.source === 'import' || meta.source === 'collab-remote' || meta.source === 'preset') {
     modelId = scene.modelId;
     document.querySelectorAll('[data-model]').forEach(button => button.classList.toggle('active', button.dataset.model === modelId));
     charts.setModel(modelId);
-    el.chartTitle.textContent = modelId === 'pendulum' ? '角度曲线' : '变换过程';
+    el.chartTitle.textContent = CHART_TITLES[modelId] || '结果曲线';
     selectedId = scene.objects[0].id;
+    if (!sameModel || meta.source === 'model-switch' || meta.source === 'record' || meta.source === 'import') {
+      previousRun = null;
+    }
   }
   renderAll();
   if (meta.runtimeChange) {
-    if (samples.length) previousRun = { samples: samples.slice(), config: currentRunConfig };
-    rebuild({ notify: meta.source !== 'first' && meta.source !== 'model-switch' && !meta.silent });
+    if (preservedPrev) previousRun = preservedPrev;
+    else if (!sameModel) previousRun = null;
+    rebuild({ notify: meta.source !== 'first' && meta.source !== 'model-switch' && meta.source !== 'collab-remote' && !meta.silent });
   } else if (meta.source === 'title') {
     setSaveStatus('有未保存修改');
   }
+
+  // 若处于双人协作房且当前持有控制权，自动同步配置给同伴
+  if (!applyingRemote && meta.source !== 'first' && meta.source !== 'collab-remote' && collabRoom && collabSocket && collabRoom.controllerUid === collabSelfUid) {
+    collabSocket.emit('exploration:op', { roomCode: collabRoom.code, baseVersion: collabRoom.version, scene: cloneScene(scene) }, (ack) => {
+      if (ack && ack.ok) {
+        collabRoom.version = ack.version;
+        renderCollabState();
+      } else if (ack && ack.room) {
+        applyRemoteRoom(ack.room);
+      }
+    });
+  }
 });
 
-/* ---------------- AI / 记录 / 文件 ---------------- */
+/* ---------------- AI 规划与双轮对照解释 ---------------- */
 
 function setBusy(button, busy, original) {
   button.disabled = busy;
@@ -517,7 +677,7 @@ function aiBusy(busy) {
 function renderAiResult(result, kind) {
   const source = result.source === 'api' ? '真实接口' : '演示模式';
   let html = `<p class="summary">${kind} · ${source}</p>`;
-  if (result.error) html += `<p style="color:#b91c4f">${result.error}</p>`;
+  if (result.error) html += `<p style="color:#b91c4f">${escapeHtml(result.error)}</p>`;
   if (result.plan) {
     html += `<p>${escapeHtml(result.plan.summary || '')}</p>`;
     if (result.plan.operations && result.plan.operations.length) {
@@ -531,6 +691,7 @@ function renderAiResult(result, kind) {
     }
   }
   if (result.answer) {
+    lastAiAnswer = result.answer;
     html += `<p>${escapeHtml(result.answer)}</p>`;
     if (result.evidence && result.evidence.length) {
       html += `<ul class="evidence">${result.evidence.map(item => `<li>${escapeHtml(item.label)}：${escapeHtml(String(item.value))} ${escapeHtml(item.unit || '')}</li>`).join('')}</ul>`;
@@ -538,12 +699,6 @@ function renderAiResult(result, kind) {
   }
   el.aiOutput.innerHTML = html;
 }
-
-function escapeHtml(value) {
-  return String(value == null ? '' : value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-}
-
-function setSaveStatus(text) { el.saveStatus.textContent = text; }
 
 function currentNotes() {
   return { question: el.noteQuestion.value, prediction: el.notePrediction.value, conclusion: el.noteConclusion.value };
@@ -589,12 +744,18 @@ async function doExplain() {
   el.aiOutput.innerHTML = '<p class="busy">正在整理配置与观测证据…</p>';
   try {
     const observations = charts.summarize(latestSample);
-    const result = await services.explain(question, scene, observations, { expectedSession: sessionAtStart });
+    const prevPayload = previousRun && previousRun.config
+      ? { config: previousRun.config, observations: previousRun.observations || null }
+      : null;
+    const result = await services.explain(question, scene, observations, {
+      expectedSession: sessionAtStart,
+      previousRun: prevPayload
+    });
     if (disposed || currentSessionKey() !== sessionAtStart) {
       el.aiOutput.innerHTML = '<p class="empty-hint">账号已切换，已丢弃旧会话的解释结果。</p>';
       return;
     }
-    renderAiResult(result, '结果解释');
+    renderAiResult(result, prevPayload ? '双轮对照解释' : '结果解释');
   } catch (error) {
     if (error instanceof SessionChangedError || currentSessionKey() !== sessionAtStart) {
       el.aiOutput.innerHTML = '<p class="empty-hint">账号已切换，已丢弃旧会话的解释结果。</p>';
@@ -613,6 +774,8 @@ function doUndo() {
   setSaveStatus('有未保存修改');
   toast('已撤销上一步配置修改');
 }
+
+/* ---------------- 保存 / 删除 / 只读分享 / 报告导出 ---------------- */
 
 function buildRecordPayload() {
   return {
@@ -666,7 +829,7 @@ function describeApiError(error) {
       ? '请求超时，云端保存未完成；当前草稿仍保留。'
       : '网络不可用，云端保存未完成；当前草稿仍保留。';
   }
-  return `保存失败：${error.message}；当前草稿仍保留。`;
+  return `操作失败：${error.message}；当前草稿仍保留。`;
 }
 
 async function refreshRecordRevision() {
@@ -724,9 +887,15 @@ function handleSaveError(error) {
 }
 
 async function doSave() {
+  if (sharedReadOnly) {
+    currentRecordId = null;
+    currentRevision = null;
+    recordSource = 'cloud';
+    sharedReadOnly = false;
+    el.shareBanner.hidden = true;
+  }
   const sessionAtStart = currentSessionKey();
   const payload = buildRecordPayload();
-  lastSavePayload = payload;
   try {
     const result = (recordSource === 'cloud' && currentRecordId && currentRevision)
       ? await services.updateRecord(currentRecordId, {
@@ -761,9 +930,7 @@ async function doSave() {
 
 function doSaveLocal() {
   const payload = buildRecordPayload();
-  if (recordSource !== 'local') {
-    payload.id = makeId();
-  }
+  if (recordSource !== 'local') payload.id = makeId();
   const result = services.saveLocalRecord(payload);
   currentRecordId = result.record.id;
   currentRevision = result.record.revision;
@@ -771,6 +938,29 @@ function doSaveLocal() {
   hideSaveNotice();
   setSaveStatus(`已保存 · 本机 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`);
   toast('已由你的选择保存到本机（不写入云端）');
+}
+
+async function doShare() {
+  if (!currentRecordId || recordSource !== 'cloud') {
+    toast('请先点击“保存记录”存至云端后再生成分享链接');
+    return;
+  }
+  const sessionAtStart = currentSessionKey();
+  try {
+    const res = await services.shareRecord(currentRecordId, { expectedSession: sessionAtStart });
+    const fullUrl = new URL(`?share=${encodeURIComponent(res.shareToken)}`, location.href.split('?')[0]).href;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try { await navigator.clipboard.writeText(fullUrl); } catch { /* ignore */ }
+    }
+    showSaveNotice(`已生成只读分享链接（他人可打开查看快照，无法修改你的原记录）：${fullUrl}`, 'info', [
+      { label: '复制链接', action: async () => { try { await navigator.clipboard.writeText(fullUrl); toast('链接已复制'); } catch { toast(fullUrl); } } },
+      { label: '关闭', action: hideSaveNotice }
+    ]);
+    toast('已生成只读分享链接');
+  } catch (error) {
+    if (error instanceof SessionChangedError) return;
+    toast(describeApiError(error));
+  }
 }
 
 async function doOpenList() {
@@ -804,6 +994,8 @@ async function doOpenList() {
     el.recordList.appendChild(empty);
   } else {
     records.forEach((record) => {
+      const row = document.createElement('span');
+      row.className = 'record-row';
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'record-item';
@@ -811,10 +1003,56 @@ async function doOpenList() {
       const revision = record.revision ? ` · 修订 ${record.revision}` : '';
       button.textContent = `${record.title || record.scene?.title || '未命名'} · ${source}${revision} · ${new Date(record.savedAt || Date.now()).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
       button.addEventListener('click', () => loadRecord(record, record.local ? {} : { expectedSession: listSession }));
-      el.recordList.appendChild(button);
+      row.appendChild(button);
+      if (!record.local) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'record-delete';
+        del.title = '删除云端记录';
+        del.textContent = '×';
+        del.addEventListener('click', async (ev) => {
+          ev.stopPropagation();
+          try {
+            await services.deleteRecord(record.id, { expectedSession: listSession });
+            if (currentRecordId === record.id) { currentRecordId = null; currentRevision = null; setSaveStatus('已删除'); }
+            toast('已删除云端记录');
+            doOpenList();
+          } catch (error) {
+            if (!(error instanceof SessionChangedError)) toast(describeApiError(error));
+          }
+        });
+        row.appendChild(del);
+      }
+      el.recordList.appendChild(row);
     });
   }
   el.recordList.hidden = false;
+}
+
+async function applyLoadedDetail(detail, { isShared = false } = {}) {
+  store.replace(detail.scene, { source: 'record' });
+  sharedReadOnly = isShared;
+  recordSource = isShared ? 'shared' : (detail.local ? 'local' : 'cloud');
+  currentRecordId = isShared ? null : detail.id;
+  currentRevision = isShared ? null : detail.revision;
+  const notes = detail.notes || {};
+  el.noteQuestion.value = notes.question || '';
+  el.notePrediction.value = notes.prediction || '';
+  el.noteConclusion.value = notes.conclusion || '';
+  if (detail.runtimeSnapshot) {
+    detail.runtimeSnapshot.runtimeSeries = detail.runtimeSeries || [];
+    detail.runtimeSnapshot.runtimeSnapshots = detail.runtimeSnapshots || [];
+    await rebuild({ notify: false, snapshot: detail.runtimeSnapshot });
+  }
+  if (isShared) {
+    el.shareBanner.hidden = false;
+    el.shareBanner.innerHTML = `<span>只读分享实验 · 来自 <strong>${escapeHtml(detail.ownerNick || '同学')}</strong>（${escapeHtml(detail.title || '')}）。可自由运行观察，点击“保存记录”将另存为你的个人副本。</span>`;
+    setSaveStatus('只读分享');
+  } else {
+    el.shareBanner.hidden = true;
+    setSaveStatus(`已打开 · ${recordSource === 'local' ? '本机' : '云端'} · 修订 ${detail.revision || 1}`);
+  }
+  el.recordList.hidden = true;
 }
 
 async function loadRecord(record, options = {}) {
@@ -845,22 +1083,7 @@ async function loadRecord(record, options = {}) {
     return;
   }
   if (!detail) { toast('记录不存在或不属于当前账号'); return; }
-  store.replace(detail.scene, { source: 'record' });
-  recordSource = detail.local ? 'local' : 'cloud';
-  currentRecordId = detail.id;
-  currentRevision = detail.revision;
-  const notes = detail.notes || {};
-  el.noteQuestion.value = notes.question || '';
-  el.notePrediction.value = notes.prediction || '';
-  el.noteConclusion.value = notes.conclusion || '';
-  if (detail.runtimeSnapshot) {
-    detail.runtimeSnapshot.runtimeSeries = detail.runtimeSeries || [];
-    detail.runtimeSnapshot.runtimeSnapshots = detail.runtimeSnapshots || [];
-    await rebuild({ notify: false, snapshot: detail.runtimeSnapshot });
-    if (disposed || requestSeq !== loadRequestSeq || (!record.local && currentSessionKey() !== sessionAtStart)) return;
-  }
-  setSaveStatus(`已打开 · ${recordSource === 'local' ? '本机' : '云端'} · 修订 ${detail.revision || 1}`);
-  el.recordList.hidden = true;
+  await applyLoadedDetail(detail);
   toast('记录已恢复，可继续编辑与运行');
 }
 
@@ -884,6 +1107,51 @@ function doExport() {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   toast('已导出 JSON');
+}
+
+function doExportReport() {
+  const obs = charts.summarize(latestSample);
+  const notes = currentNotes();
+  const lesson = modelHost.getLesson(scene.modelId);
+  const lines = [
+    `# 自主探究实验报告：${scene.title}`,
+    '',
+    `- **实验模型**：${MODEL_SPECS[scene.modelId].label}（\`${scene.modelId}\`）`,
+    `- **导出时间**：${new Date().toLocaleString('zh-CN')}`,
+    `- **仿真时间**：${simTime.toFixed(2)} s`,
+    scene.modelId === 'pendulum' ? `- **重力加速度**：${scene.environment.gravity} m/s²` : '',
+    '',
+    '## 一、实验配置',
+    '',
+    '| 组件 ID | 参数详情 |',
+    '| --- | --- |',
+    ...scene.objects.map((o) => `| \`${o.id}\` | \`${JSON.stringify(o.params)}\` |`),
+    '',
+    '## 二、观测与计算结果',
+    '',
+    '| 指标 | 数值 | 单位 |',
+    '| --- | --- | --- |',
+    ...(obs.summary.length
+      ? obs.summary.map((s) => `| ${s.label} | ${s.value} | ${s.unit || ''} |`)
+      : ['| 暂无采样 | — | — |']),
+    '',
+    '## 三、探究记录与反思',
+    '',
+    `- **研究问题**：${notes.question || (lesson ? lesson.researchQuestion : '（未填写）')}`,
+    `- **实验预测**：${notes.prediction || '（未填写）'}`,
+    `- **实验结论**：${notes.conclusion || '（未填写）'}`,
+    '',
+    ...(lastAiAnswer ? ['## 四、AI 辅助解释', '', lastAiAnswer, ''] : [])
+  ].filter((line) => line !== undefined);
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${scene.title.replace(/[^\w\u4e00-\u9fa5-]/g, '_') || '探究报告'}.md`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast('已导出 Markdown 实验报告');
 }
 
 function doImport(file) {
@@ -911,6 +1179,161 @@ function doImport(file) {
   reader.readAsText(file);
 }
 
+/* ---------------- 双人实时协作实验室（Phase 4, Socket.IO） ---------------- */
+
+function resolveSocketOrigin() {
+  const apiBase = resolveApiBase();
+  try { return new URL(apiBase, location.href).origin; } catch { return location.origin; }
+}
+
+function decodeSelfUid() {
+  const token = currentToken();
+  if (!token) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length < 2) return null;
+    const json = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return json.uid || null;
+  } catch {
+    return null;
+  }
+}
+
+function renderCollabState() {
+  if (!collabRoom) {
+    el.collabBadge.hidden = true;
+    el.btnCollabClaim.hidden = true;
+    el.btnCollabLeave.hidden = true;
+    el.collabRoomInfo.innerHTML = '<p class="empty-hint">尚未加入协作房。需先登录云端账号。</p>';
+    return;
+  }
+  const isCtrl = collabRoom.controllerUid === collabSelfUid;
+  el.collabBadge.hidden = false;
+  el.collabBadge.className = `badge ${isCtrl ? 'ok' : 'warn'}`;
+  el.collabBadge.textContent = `协作 ${collabRoom.code} · ${isCtrl ? '控制中' : '观察中'}`;
+  el.btnCollabClaim.hidden = isCtrl;
+  el.btnCollabLeave.hidden = false;
+  const membersHtml = (collabRoom.members || []).map((m) =>
+    `<li>${escapeHtml(m.nick)}${m.isController ? ' <strong>（当前控制者）</strong>' : ''}${m.uid === collabSelfUid ? ' · 我' : ''}</li>`
+  ).join('');
+  el.collabRoomInfo.innerHTML = `
+    <p><strong>房间码：</strong><span class="mono strong">${escapeHtml(collabRoom.code)}</span> · 版本 v${collabRoom.version}</p>
+    <p><strong>在线成员（${(collabRoom.members || []).length}）：</strong></p>
+    <ul>${membersHtml}</ul>
+  `;
+}
+
+function applyRemoteRoom(room) {
+  collabRoom = room;
+  renderCollabState();
+  if (room && room.scene) {
+    applyingRemote = true;
+    try {
+      store.replace(room.scene, { source: 'collab-remote', silent: true });
+      if (room.runtimeSnapshot) rebuild({ notify: false, snapshot: room.runtimeSnapshot });
+    } finally {
+      applyingRemote = false;
+    }
+  }
+}
+
+function emitCollabRunState(isRunning) {
+  if (!collabSocket || !collabRoom || collabRoom.controllerUid !== collabSelfUid) return;
+  collabSocket.emit('exploration:run-state', {
+    roomCode: collabRoom.code,
+    running: isRunning,
+    time: simTime,
+    runtimeSnapshot: modelHost.snapshot()
+  });
+}
+
+function ensureCollabSocket() {
+  return new Promise((resolve, reject) => {
+    if (collabSocket && collabSocket.connected) return resolve(collabSocket);
+    if (typeof window.io !== 'function') return reject(new Error('未加载 Socket.IO 客户端'));
+    const token = currentToken();
+    if (!token) return reject(new Error('请先登录云端账号再使用双人协作'));
+    collabSelfUid = decodeSelfUid();
+    const origin = resolveSocketOrigin();
+    const sock = window.io(`${origin}/community`, { auth: { token }, transports: ['websocket', 'polling'] });
+    sock.once('connect', () => {
+      collabSocket = sock;
+      resolve(sock);
+    });
+    sock.once('connect_error', (err) => reject(new Error(err && err.message ? err.message : '协作连接失败')));
+    sock.on('exploration:members', (msg) => {
+      if (!collabRoom || msg.roomCode !== collabRoom.code) return;
+      collabRoom.members = msg.members;
+      collabRoom.controllerUid = msg.controllerUid;
+      collabRoom.hostUid = msg.hostUid;
+      renderCollabState();
+    });
+    sock.on('exploration:control', (msg) => {
+      if (!collabRoom || msg.roomCode !== collabRoom.code) return;
+      collabRoom.controllerUid = msg.controllerUid;
+      collabRoom.members = msg.members;
+      renderCollabState();
+      toast(`器材控制权已切换给 ${msg.controllerNick || '同伴'}`);
+    });
+    sock.on('exploration:synced', (msg) => {
+      if (!collabRoom || msg.roomCode !== collabRoom.code) return;
+      collabRoom.version = msg.version;
+      renderCollabState();
+      if (msg.actorUid === collabSelfUid) return;
+      applyingRemote = true;
+      try {
+        store.replace(msg.scene, { source: 'collab-remote', silent: true });
+        if (msg.runtimeSnapshot) rebuild({ notify: false, snapshot: msg.runtimeSnapshot });
+        toast(`${msg.actorNick || '同伴'} 更新了实验配置（v${msg.version}）`);
+      } finally {
+        applyingRemote = false;
+      }
+    });
+    sock.on('exploration:run-state', (msg) => {
+      if (!collabRoom || msg.roomCode !== collabRoom.code || msg.actorUid === collabSelfUid) return;
+      if (msg.runtimeSnapshot) {
+        rebuild({ notify: false, snapshot: msg.runtimeSnapshot }).then(() => {
+          if (msg.running) start(true);
+          else pause(true);
+        });
+      } else if (msg.running) {
+        start(true);
+      } else {
+        pause(true);
+      }
+    });
+  });
+}
+
+async function doCollabCreate() {
+  try {
+    const sock = await ensureCollabSocket();
+    sock.emit('exploration:create', { scene: cloneScene(scene), runtimeSnapshot: modelHost.snapshot() }, (ack) => {
+      if (!ack || !ack.ok) { toast((ack && ack.error) || '创建协作房失败'); return; }
+      collabRoom = ack.room;
+      renderCollabState();
+      toast(`已创建协作房 ${collabRoom.code}，把房间码发给同伴即可加入`);
+    });
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function doCollabJoin() {
+  const code = el.collabCodeInput.value.trim().toUpperCase();
+  if (!code) { toast('请输入 6 位协作房间码'); return; }
+  try {
+    const sock = await ensureCollabSocket();
+    sock.emit('exploration:join', { roomCode: code }, (ack) => {
+      if (!ack || !ack.ok) { toast((ack && ack.error) || '加入协作房失败'); return; }
+      applyRemoteRoom(ack.room);
+      toast(`已加入协作房 ${ack.room.code}`);
+    });
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
 /* ---------------- 入口与生命周期 ---------------- */
 
 function backTarget() {
@@ -923,13 +1346,13 @@ function bindEvents() {
   document.querySelectorAll('[data-model]').forEach(button => {
     button.addEventListener('click', () => switchModel(button.dataset.model));
   });
-  el.btnRun.addEventListener('click', start);
-  el.btnPause.addEventListener('click', pause);
-  el.btnReset.addEventListener('click', () => { previousRun = null; rebuild({ notify: false }); toast('已重置本轮实验'); });
+  el.btnRun.addEventListener('click', () => start(false));
+  el.btnPause.addEventListener('click', () => pause(false));
+  el.btnReset.addEventListener('click', () => { previousRun = null; rebuild({ notify: false }); emitCollabRunState(false); toast('已重置本轮实验'); });
   el.speed.addEventListener('change', () => { speed = Number(el.speed.value) || 1; });
   el.btnUndo.addEventListener('click', doUndo);
   el.timeline.addEventListener('input', () => {
-    pause();
+    pause(true);
     const index = Number(el.timeline.value);
     const entry = snapshots[index];
     if (!entry || !entry.snapshot) return;
@@ -944,6 +1367,7 @@ function bindEvents() {
       charts.setCurrent(samples, currentRunConfig);
       charts.renderResults(latestSample);
       el.clock.textContent = `t = ${simTime.toFixed(1)} s`;
+      emitCollabRunState(false);
     } catch (error) {
       toast(`时间轴恢复失败：${error.message}`);
     }
@@ -965,7 +1389,7 @@ function bindEvents() {
   el.btnCompare.addEventListener('click', () => {
     if (!previousRun) { toast('还没有上一轮数据；修改参数后运行即可形成对照'); return; }
     charts.setPrevious(previousRun);
-    toast('对照已显示：虚线为上一轮，实线为本轮');
+    toast('对照已显示：虚线为上一轮，实线为本轮；点击“解释结果”可由 AI 对比分析');
   });
   el.btnPlan.addEventListener('click', doPlan);
   el.btnExplain.addEventListener('click', doExplain);
@@ -979,14 +1403,41 @@ function bindEvents() {
   el.btnSave.addEventListener('click', doSave);
   el.btnSaveLocal.addEventListener('click', doSaveLocal);
   el.btnOpen.addEventListener('click', doOpenList);
+  el.btnShare.addEventListener('click', doShare);
   el.btnCopy.addEventListener('click', async () => {
     currentRecordId = null;
     currentRevision = null;
     recordSource = 'cloud';
+    sharedReadOnly = false;
+    el.shareBanner.hidden = true;
     await doSave();
   });
+  el.btnExportReport.addEventListener('click', doExportReport);
   el.btnExport.addEventListener('click', doExport);
   el.importFile.addEventListener('change', () => { if (el.importFile.files[0]) doImport(el.importFile.files[0]); });
+
+  el.btnLesson.addEventListener('click', openLessonModal);
+  el.btnCloseLesson.addEventListener('click', () => { el.lessonModal.hidden = true; });
+  el.lessonModal.addEventListener('click', (event) => { if (event.target === el.lessonModal) el.lessonModal.hidden = true; });
+
+  el.btnCollab.addEventListener('click', () => { renderCollabState(); el.collabModal.hidden = false; });
+  el.btnCloseCollab.addEventListener('click', () => { el.collabModal.hidden = true; });
+  el.collabModal.addEventListener('click', (event) => { if (event.target === el.collabModal) el.collabModal.hidden = true; });
+  el.btnCollabCreate.addEventListener('click', doCollabCreate);
+  el.btnCollabJoin.addEventListener('click', doCollabJoin);
+  el.btnCollabClaim.addEventListener('click', () => {
+    if (!collabSocket || !collabRoom) return;
+    collabSocket.emit('exploration:claim', { roomCode: collabRoom.code }, (ack) => {
+      if (!ack || !ack.ok) toast((ack && ack.error) || '接管失败');
+    });
+  });
+  el.btnCollabLeave.addEventListener('click', () => {
+    if (collabSocket && collabRoom) collabSocket.emit('exploration:leave', { roomCode: collabRoom.code });
+    collabRoom = null;
+    renderCollabState();
+    toast('已退出协作房');
+  });
+
   el.btnBack.addEventListener('click', () => { location.href = backTarget(); });
   el.btnHelp.addEventListener('click', () => { el.helpModal.hidden = false; });
   el.btnCloseHelp.addEventListener('click', () => { el.helpModal.hidden = true; });
@@ -994,7 +1445,12 @@ function bindEvents() {
 
   document.addEventListener('keydown', (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); doUndo(); }
-    if (event.key === 'Escape') { el.helpModal.hidden = true; el.recordList.hidden = true; }
+    if (event.key === 'Escape') {
+      el.helpModal.hidden = true;
+      el.lessonModal.hidden = true;
+      el.collabModal.hidden = true;
+      el.recordList.hidden = true;
+    }
   });
 
   resizeObserver = new ResizeObserver(() => { view3d.resize(); charts.resize(); charts.draw(); });
@@ -1008,8 +1464,13 @@ let resizeObserver = null;
 function dispose() {
   if (disposed) return;
   disposed = true;
-  pause();
+  pause(true);
   clearTimeout(toast.timer);
+  if (collabSocket) {
+    if (collabRoom) collabSocket.emit('exploration:leave', { roomCode: collabRoom.code });
+    collabSocket.disconnect();
+    collabSocket = null;
+  }
   if (resizeObserver) resizeObserver.disconnect();
   view3d.dispose();
   charts.dispose();
@@ -1018,17 +1479,52 @@ function dispose() {
   store.dispose();
 }
 
+async function handleInitialUrlParams() {
+  const params = new URLSearchParams(location.search);
+  const shareToken = params.get('share');
+  const recordId = params.get('record');
+  const initialModel = params.get('model');
+
+  if (shareToken) {
+    try {
+      const res = await services.getSharedRecord(shareToken);
+      await applyLoadedDetail(res.record, { isShared: true });
+      toast('已载入只读分享实验');
+      return;
+    } catch (error) {
+      toast(`打开分享链接失败：${error.message}`);
+    }
+  }
+  if (recordId) {
+    try {
+      const res = await services.getRecord(recordId);
+      if (res && res.record) {
+        await applyLoadedDetail(res.record, { isShared: false });
+        toast('已恢复云端探究记录');
+        return;
+      }
+    } catch (error) {
+      toast(`打开记录失败：${describeApiError(error)}`);
+    }
+  }
+  if (initialModel && MODEL_SPECS[initialModel] && initialModel !== modelId) {
+    switchModel(initialModel, false);
+  }
+}
+
 async function init() {
   bootCount += 1;
   window.__XWY_BOOT_COUNT__ = bootCount;
+  await modelHost.loadModule();
   renderPresetList();
   bindEvents();
   view3d.resize();
   charts.resize();
-  el.chartTitle.textContent = '角度曲线';
+  el.chartTitle.textContent = CHART_TITLES[modelId];
   charts.setModel(modelId);
   await rebuild({ notify: false });
   store.commit([], { source: 'first' });
+  await handleInitialUrlParams();
   window.__XWY_EXPLORATION_BOOTED = true;
   const errorPanel = document.querySelector('.boot-error');
   if (errorPanel) errorPanel.remove();
@@ -1036,7 +1532,6 @@ async function init() {
 
 let bootstrapPromise = null;
 
-/** 入口唯一启动点：HTML 必须 await 本 Promise，避免导入即判定完成。 */
 export function bootstrap() {
   if (!bootstrapPromise) {
     bootstrapPromise = init().catch((error) => {

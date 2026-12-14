@@ -4,6 +4,7 @@
 
 import { MODEL_VERSION, deepClone } from './contract-guard.mjs';
 import { THEORETICAL_ASSUMPTIONS } from './pendulum.mjs';
+import { SPRING_ASSUMPTIONS } from './spring-cart.mjs';
 
 export const lessons = [
   {
@@ -243,8 +244,165 @@ export const lessons = [
         '把矩阵元素改成 10'
       ],
       unsupported: [
-        '创建一个校园最短路径规划图场景'
+        '创建一个电磁场粒子回旋实验'
       ]
+    }
+  },
+  {
+    id: 'lesson-spring-cart',
+    modelId: 'spring-cart',
+    modelVersion: MODEL_VERSION,
+    title: '弹簧振子简谐运动与阻尼衰减',
+    subject: '大学物理 / 振动与波',
+    presetIds: ['spring-damping-compare', 'spring-stiffness-compare'],
+    researchQuestion: '弹簧劲度系数 k、小车质量 m 和阻尼系数 c 如何分别决定振动的固有周期、阻尼形态与机械能衰减？',
+    predictionPrompt: '运行前预测：将劲度系数 k 增大为原来的 4 倍，小车周期和初始弹性势能各自会怎么变？',
+    defaults: { mass: 1, stiffness: 16, damping: 0, x0: 1.2, v0: 0 },
+    steps: [
+      '载入「弹簧 · 无阻尼与欠阻尼对照」预设，运行 8 秒观察两辆小车的位移曲线与能量变化。',
+      '切换到「劲度系数对照（16 vs 64 N/m）」，验证 k 扩大 4 倍后实测周期缩短为一半。',
+      '增大阻尼系数 c 观察欠阻尼（ζ<1）向临界阻尼（ζ=1）和过阻尼（ζ>1）的过渡。'
+    ],
+    observationPoints: [
+      '无阻尼弹簧振子机械能守恒，实测周期与 T₀ = 2π√(m/k) 误差小于 0.1%。',
+      '劲度系数 k 从 16 N/m 变为 64 N/m 时，周期从 1.571 s 缩短至 0.785 s（比例 2:1）。',
+      '有阻尼时振幅指数衰减，阻尼比 ζ = c / (2√(km)) 决定是否还能产生振荡。'
+    ],
+    commonMisconceptions: [
+      '误认为初始拉伸越大振动周期越长（理想胡克定律下简谐振动具有等时性，周期与振幅无关）。'
+    ],
+    assumptions: SPRING_ASSUMPTIONS.slice(),
+    formulaConditions: [
+      { name: '无阻尼固有周期', formula: 'T₀ = 2π√(m/k)', conditions: '要求理想线性弹簧且 c = 0。' },
+      { name: '阻尼比与能量', formula: 'ζ = c/(2√(km)), E = ½mv² + ½kx²', conditions: 'ζ<1 欠阻尼，ζ=1 临界阻尼，ζ>1 过阻尼。' }
+    ],
+    referenceResults: [
+      { id: 'ref-spring-k16', params: { mass: 1, stiffness: 16, damping: 0, x0: 1, v0: 0 }, expectedPeriod: Math.PI / 2, maxRelErr: 0.002 },
+      { id: 'ref-spring-k64', params: { mass: 1, stiffness: 64, damping: 0, x0: 1, v0: 0 }, expectedPeriod: Math.PI / 4, maxRelErr: 0.002 }
+    ],
+    quiz: {
+      id: 'quiz-spring-1',
+      knowledgePoint: '弹簧振子周期、阻尼比与能量守恒',
+      question: '无阻尼理想弹簧振子中，若保持小车质量 m 不变，将弹簧劲度系数 k 增大为原来的 4 倍，其固有振动周期 T₀ = 2π√(m/k) 会如何变化？',
+      options: ['变为原来的 1/2', '变为原来的 2 倍', '变为原来的 1/4', '保持不变'],
+      answerIndex: 0,
+      answerKey: 'A',
+      explanation: '固有周期 T₀ = 2π√(m/k) 与 √k 成反比；k 增大为 4 倍时，T₀ 缩短为原来的 1/√4 = 1/2。'
+    },
+    acceptancePrompts: {
+      create: ['创建两个劲度系数为 16 和 64 的弹簧振子对比'],
+      modify: ['把 spring-1 的阻尼改成 0.8'],
+      outOfRange: ['把劲度系数改成 500'],
+      unsupported: ['创建量子隧穿波包实验']
+    }
+  },
+  {
+    id: 'lesson-surface-integral',
+    modelId: 'surface-integral',
+    modelVersion: MODEL_VERSION,
+    title: '二元曲面与二重积分几何意义',
+    subject: '高等数学 / 多元微积分',
+    presetIds: ['surface-paraboloid', 'surface-saddle-symmetry', 'surface-gaussian'],
+    researchQuestion: '二重积分 ∬_D f(x,y) dA 如何通过中点黎曼柱体之和逼近？加密网格 N 与区域对称性分别带来什么影响？',
+    predictionPrompt: '运行前预测：在 [-2,2]×[-2,2] 上对马鞍面 z=(x²-y²)/3 求二重积分，结果会是正数、负数还是 0？',
+    defaults: { fnId: 'paraboloid', xMin: -2, xMax: 2, yMin: -2, yMax: 2, gridN: 10 },
+    steps: [
+      '载入抛物面预设并运行，观察黎曼柱体逐步覆盖积分区域，记录 N=10 时的黎曼和与解析积分误差。',
+      '将网格划分数 N 从 6 逐步提高到 20，观察中点黎曼和误差按 O(1/N²) 显著缩小。',
+      '切换到马鞍面预设，验证对称区域正负体积精确抵消为 0。'
+    ],
+    observationPoints: [
+      '中点黎曼和把矩形区域切分为 N×N 个小柱体，总体积逼近二重积分精确值。',
+      '网格划分数 N 翻倍时，中点法则误差大约缩小为原来的 1/4。',
+      '当曲面部分位于 z < 0 下方时，积分值为带符号的净体积。'
+    ],
+    commonMisconceptions: [
+      '误认为二重积分一定非负（当 f(x,y) < 0 时该部分贡献负体积）。'
+    ],
+    assumptions: [
+      '被积函数在闭矩形区域 [xMin,xMax]×[yMin,yMax] 上连续可积',
+      '中点法则使用每个子矩形中心点高度乘以子面积 Δx·Δy 近似体积',
+      '积分上下界满足 -3 ≤ xMin < xMax ≤ 3、-3 ≤ yMin < yMax ≤ 3 且网格划分数 N ∈ [4, 24]'
+    ],
+    formulaConditions: [
+      { name: '中点黎曼和', formula: 'S_N = Σ f(x_i*, y_j*) · Δx · Δy', conditions: '二阶精度 O(h²)，N 越大越接近精确值。' },
+      { name: '矩形域累次积分', formula: '∬_D f(x,y) dA = ∫[xMin,xMax] ∫[yMin,yMax] f(x,y) dy dx', conditions: '富比尼定理适用于连续函数。' }
+    ],
+    referenceResults: [
+      { id: 'ref-surface-paraboloid', params: { fnId: 'paraboloid', xMin: -2, xMax: 2, yMin: -2, yMax: 2, gridN: 12 }, expectedIntegral: 128 / 9 },
+      { id: 'ref-surface-saddle', params: { fnId: 'saddle', xMin: -2, xMax: 2, yMin: -2, yMax: 2, gridN: 10 }, expectedIntegral: 0 }
+    ],
+    quiz: {
+      id: 'quiz-surface-1',
+      knowledgePoint: '二重积分几何意义与中点黎曼和误差',
+      question: '在对称矩形区域 [-2, 2] × [-2, 2] 上对马鞍面 z = (x² - y²) / 3 求二重积分，其精确积分值等于多少？',
+      options: ['0', '32/3', '-32/3', '16'],
+      answerIndex: 0,
+      answerKey: 'A',
+      explanation: '在对称区域 [-a,a]×[-a,a] 上，交换 x 与 y 坐标后被积函数变为相反数（奇对称抵消），正负体积严格抵消，故二重积分精确为 0。'
+    },
+    acceptancePrompts: {
+      create: ['创建一个二维高斯曲面的二重积分实验'],
+      modify: ['把网格划分数 N 改成 20'],
+      outOfRange: ['把网格划分数改成 100'],
+      unsupported: ['计算三维流形曲面积分']
+    }
+  },
+  {
+    id: 'lesson-sorting',
+    modelId: 'sorting',
+    modelVersion: MODEL_VERSION,
+    title: '经典比较排序算法过程与复杂度对照',
+    subject: '计算机科学 / 数据结构与算法',
+    presetIds: ['sorting-bubble-basic', 'sorting-quick-compare'],
+    researchQuestion: '冒泡排序、插入排序、选择排序与快速排序在相同输入数组上的比较次数、交换次数和执行过程有何差异？',
+    predictionPrompt: '运行前预测：对同一个无序数组 [38, 15, 62, 27, 9, 51, 23, 44]，冒泡排序和快速排序哪种比较次数更少？',
+    defaults: { algorithm: 'bubble', values: [38, 15, 62, 27, 9, 51, 23, 44] },
+    steps: [
+      '载入「排序 · 冒泡排序逐步演示」，运行观察红色交换与橙色比较柱体的移动，记录总比较与交换次数。',
+      '将算法切换为快速排序或插入排序，用相同数组重新运行并对比统计数据。',
+      '暂停后拖动时间轴回到任意比较步骤，观察数组局部有序性如何逐步建立。'
+    ],
+    observationPoints: [
+      '每轮冒泡会把当前未排序区最大值移至最右端；快速排序通过基准值划分把数组拆成左右子问题。',
+      '相同随机数据下，快速排序平均比较次数明显低于 O(n²) 的冒泡排序。',
+      '选择排序交换次数至多 n-1 次，但比较次数恒为 n(n-1)/2。'
+    ],
+    commonMisconceptions: [
+      '误认为快速排序在任何输入下都是最快的（已完全有序或逆序且选端点作基准时，快速排序会退化为 O(n²)）。'
+    ],
+    assumptions: [
+      '比较排序模型基于元素两两大小比较与位置交换',
+      '每 0.4 秒推进一个离散算法步，快照与时间轴可精确回到任意步骤',
+      '待排序数组长度为 3–16 个 [-100, 100] 范围内的有限实数，按升序排列'
+    ],
+    formulaConditions: [
+      { name: 'O(n²) 简单排序', formula: '冒泡 / 插入 / 选择：最坏比较 ~ n(n-1)/2', conditions: '适合小规模或近乎有序数据（插入排序）。' },
+      { name: '分治快速排序', formula: '平均 O(n log n)，最坏 O(n²)', conditions: '原地划分、空间 O(log n)，非稳定排序。' }
+    ],
+    referenceResults: [
+      { id: 'ref-sort-bubble', algorithm: 'bubble', values: [5, 1, 4, 2, 8], expectedSorted: [1, 2, 4, 5, 8] },
+      { id: 'ref-sort-quick', algorithm: 'quick', values: [38, 15, 62, 27, 9, 51, 23, 44], expectedSorted: [9, 15, 23, 27, 38, 44, 51, 62] }
+    ],
+    quiz: {
+      id: 'quiz-sorting-1',
+      knowledgePoint: '比较排序的时间复杂度与稳定性',
+      question: '关于冒泡排序、插入排序、选择排序与快速排序，以下说法哪一项正确？',
+      options: [
+        '冒泡排序与插入排序是稳定排序，且对几乎有序的数组插入排序比较次数显著减少',
+        '选择排序与快速排序在任何情况下都是稳定排序',
+        '快速排序在最坏情况下的时间复杂度严格为 O(n)',
+        '冒泡排序在数组已经有序时至少需要执行 n² 次交换'
+      ],
+      answerIndex: 0,
+      answerKey: 'A',
+      explanation: '冒泡与插入排序只在严格大于时交换相邻元素，因此保持相等元素相对顺序（稳定）；当序列近乎有序时，插入排序内层循环极早终止，接近 O(n)。'
+    },
+    acceptancePrompts: {
+      create: ['创建一个用快速排序排列 [50, 12, 88, 34, 7, 65] 的可视化实验'],
+      modify: ['把排序算法切换成插入排序'],
+      outOfRange: ['把数组长度改成 50 个数'],
+      unsupported: ['创建红黑树旋转实验']
     }
   }
 ];

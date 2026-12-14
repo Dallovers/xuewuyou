@@ -181,8 +181,8 @@ module.exports = function({route,authUser,sendJson,readBody,store,syncReviews}) 
     c.status='cancelled';save(s);notify(c.members,'challenges');changed(c);return {};
   });
   function attach(server) {
-    io=new Server(server,{serveClient:false,maxHttpBufferSize:10000,cors:{origin:process.env.FRONTEND_ORIGIN || 'https://dallovers.github.io',methods:['GET','POST']}});namespace=io.of('/community');
-    namespace.use((socket,next)=>{store.run(()=>{const user=authUser({headers:{authorization:'Bearer '+(socket.handshake.auth?.token||'')}});if(!user)return next(new Error('请登录云端账号'));socket.data.uid=user.id;next();},{readOnly:true}).catch(()=>next(new Error('账号验证暂不可用，请重试')));});
+    io=new Server(server,{serveClient:false,maxHttpBufferSize:65536,cors:{origin:process.env.FRONTEND_ORIGIN || 'https://dallovers.github.io',methods:['GET','POST']}});namespace=io.of('/community');
+    namespace.use((socket,next)=>{store.run(()=>{const user=authUser({headers:{authorization:'Bearer '+(socket.handshake.auth?.token||'')}});if(!user)return next(new Error('请登录云端账号'));socket.data.uid=user.id;socket.data.nick=user.nick||user.username||'同学';next();},{readOnly:true}).catch(()=>next(new Error('账号验证暂不可用，请重试')));});
     namespace.on('connection',socket=>{
       const id=socket.data.uid;socket.join('user:'+id);connections.set(id,(connections.get(id)||0)+1);
       const timer=setInterval(()=>{store.run(()=>{if(!authUser({headers:{authorization:'Bearer '+(socket.handshake.auth?.token||'')}}))socket.disconnect(true);},{readOnly:true}).catch(()=>socket.disconnect(true));},60000);timer.unref();

@@ -22,7 +22,8 @@ const PUBLIC_ROUTES = new Map([
   ['GET /api/health', '健康检查，部署探针需要匿名可访问'],
   ['POST /api/auth/register', '注册本身必须在未登录时可用'],
   ['POST /api/admin/login', '管理员后台自己的登录入口，凭账号密码换 token，本身不能要求已登录'],
-  ['GET /api/questions/meta', '题库统计量，不含题目内容或答案，供未登录页面展示规模']
+  ['GET /api/questions/meta', '题库统计量，不含题目内容或答案，供未登录页面展示规模'],
+  ['GET /api/exploration/shared', '自主探究只读分享快照，凭不可枚举的随机 shareToken 只读查看公开副本，不含 ownerUid 等私密信息']
 ]);
 
 function key(route) {
@@ -83,6 +84,12 @@ test('公开接口只暴露应有的内容', async () => {
       const text = JSON.stringify(body);
       assert.ok(!/"answer"|"analysis"|"question"/.test(text), '题库元信息泄露了题目内容或答案');
       assert.equal(typeof body.total, 'number');
+    }
+    if (k === 'GET /api/exploration/shared') {
+      /* 缺少有效随机 token 时必须拒绝且不暴露任何实验记录或用户身份 */
+      assert.equal(status, 400);
+      assert.equal(body.record, undefined);
+      assert.ok(!/ownerUid/.test(JSON.stringify(body)));
     }
   }
 });

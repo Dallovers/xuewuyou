@@ -299,15 +299,69 @@ function summarizeMatrix(sample) {
  * @param {Record<string, any>} [scene]
  * @returns {Record<string, any>}
  */
+function summarizeSpringCart(sample) {
+  const time = typeof sample.time === 'number' ? sample.time : 0;
+  const hasRun = time > 0;
+  const objects = [];
+  const summary = [];
+  const evidence = [];
+  for (const item of sample.objects || []) {
+    objects.push({ ...item });
+    evidence.push({ label: `${item.id} 质量/劲度`, value: `${item.mass} kg / ${item.stiffness} N/m`, unit: '', source: 'config' });
+    evidence.push({ label: `${item.id} 理论周期 T₀`, value: roundNumber(item.theoreticalPeriod, 4), unit: 's', source: 'harmonic-theory' });
+    if (typeof item.measuredPeriod === 'number') {
+      summary.push({ label: `${item.id} 实测周期`, value: roundNumber(item.measuredPeriod, 4), unit: 's', source: 'simulation' });
+      evidence.push({ label: `${item.id} 实测周期`, value: roundNumber(item.measuredPeriod, 4), unit: 's', source: 'simulation' });
+    }
+    summary.push({ label: `${item.id} 机械能`, value: roundNumber(item.energy, 4), unit: 'J', source: hasRun ? 'simulation' : 'config' });
+  }
+  return deepClone({ source: 'simulation', hasRun, modelId: 'spring-cart', modelVersion: sample.modelVersion ?? 1, time: roundNumber(time, 6), objects, summary, evidence });
+}
+
+function summarizeSurfaceIntegral(sample) {
+  const time = typeof sample.time === 'number' ? sample.time : 0;
+  const hasRun = time > 0;
+  const objects = [];
+  const summary = [];
+  const evidence = [];
+  for (const item of sample.objects || []) {
+    const { cells, ...rest } = item;
+    objects.push(rest);
+    summary.push({ label: `${item.id} 中点黎曼和`, value: roundNumber(item.riemannSum, 5), unit: '', source: 'simulation' });
+    summary.push({ label: `${item.id} 参考积分值`, value: roundNumber(item.referenceIntegral, 5), unit: '', source: item.exactSource || 'analytic-exact' });
+    evidence.push({ label: `${item.id} 曲面公式`, value: item.formula, unit: '', source: 'config' });
+    evidence.push({ label: `${item.id} 中点黎曼和 (${item.gridN}×${item.gridN})`, value: roundNumber(item.riemannSum, 5), unit: '', source: 'simulation' });
+    evidence.push({ label: `${item.id} 参考积分值`, value: roundNumber(item.referenceIntegral, 5), unit: '', source: item.exactSource || 'analytic-exact' });
+    evidence.push({ label: `${item.id} 绝对误差`, value: formatScalarEvidence(item.absError, 5), unit: '', source: 'simulation' });
+  }
+  return deepClone({ source: 'simulation', hasRun, modelId: 'surface-integral', modelVersion: sample.modelVersion ?? 1, time: roundNumber(time, 6), objects, summary, evidence });
+}
+
+function summarizeSorting(sample) {
+  const time = typeof sample.time === 'number' ? sample.time : 0;
+  const hasRun = time > 0;
+  const objects = [];
+  const summary = [];
+  const evidence = [];
+  for (const item of sample.objects || []) {
+    objects.push({ ...item });
+    summary.push({ label: `${item.id} 步骤进度`, value: `${item.stepIndex}/${item.totalSteps}`, unit: '', source: 'simulation' });
+    summary.push({ label: `${item.id} 比较/交换`, value: `${item.comparisons} / ${item.swaps}`, unit: '次', source: 'simulation' });
+    evidence.push({ label: `${item.id} 算法`, value: `${item.algorithmLabel} (${item.timeComplexity})`, unit: '', source: 'config' });
+    evidence.push({ label: `${item.id} 当前序列`, value: JSON.stringify(item.array), unit: '', source: 'simulation' });
+    evidence.push({ label: `${item.id} 比较/交换次数`, value: `${item.comparisons} 次比较 / ${item.swaps} 次交换`, unit: '', source: 'simulation' });
+  }
+  return deepClone({ source: 'simulation', hasRun, modelId: 'sorting', modelVersion: sample.modelVersion ?? 1, time: roundNumber(time, 6), objects, summary, evidence });
+}
+
 export function summarizeObservations(sample, scene = null) {
   if (!sample || typeof sample !== 'object') {
     throw new Error('summarizeObservations 需要有效的 sample 对象');
   }
-  if (sample.modelId === 'pendulum') {
-    return summarizePendulum(sample, scene);
-  }
-  if (sample.modelId === 'matrix2d') {
-    return summarizeMatrix(sample);
-  }
+  if (sample.modelId === 'pendulum') return summarizePendulum(sample, scene);
+  if (sample.modelId === 'matrix2d') return summarizeMatrix(sample);
+  if (sample.modelId === 'spring-cart') return summarizeSpringCart(sample);
+  if (sample.modelId === 'surface-integral') return summarizeSurfaceIntegral(sample);
+  if (sample.modelId === 'sorting') return summarizeSorting(sample);
   throw new Error(`不支持生成观测摘要的模型：${sample.modelId}`);
 }

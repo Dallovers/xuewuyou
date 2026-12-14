@@ -24,17 +24,19 @@ export function createModelHost({ onStatus } = {}) {
   let model = null;
   let currentScene = null;
   let modulePromise = null;
+  let realModule = null;
   let realModelFactory = null;
 
-  async function loadFactory() {
-    if (realModelFactory) return realModelFactory;
+  async function loadModule() {
+    if (realModule) return realModule;
     if (!modulePromise) {
       const url = resolveModelUrl();
       modulePromise = import(/* @vite-ignore */ url).then((module) => {
         if (typeof module.createModel !== 'function') throw new Error('models/index.mjs 未导出 createModel');
+        realModule = module;
         realModelFactory = module.createModel;
         onStatus && onStatus({ source: 'real', reason: `已加载正式模型模块：${url}`, url });
-        return realModelFactory;
+        return realModule;
       }).catch((error) => {
         modulePromise = null;
         onStatus && onStatus({ source: 'preview', reason: `无法加载 C 的模型模块（${url}）：${error && error.message ? error.message : error}`, url });
@@ -44,7 +46,20 @@ export function createModelHost({ onStatus } = {}) {
     return modulePromise;
   }
 
+  async function loadFactory() {
+    if (realModelFactory) return realModelFactory;
+    const mod = await loadModule();
+    return mod ? mod.createModel : null;
+  }
+
   const host = {
+    loadModule,
+    getPresets() { return realModule && Array.isArray(realModule.presets) ? realModule.presets : []; },
+    getLessons() { return realModule && Array.isArray(realModule.lessons) ? realModule.lessons : []; },
+    getLesson(modelId) {
+      if (realModule && typeof realModule.getLessonByModelId === 'function') return realModule.getLessonByModelId(modelId);
+      return null;
+    },
     async rebuild(scene) {
       if (model && typeof model.dispose === 'function') model.dispose();
       currentScene = cloneScene(scene);

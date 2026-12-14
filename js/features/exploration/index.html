@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>学无忧 · 自主探究工作区</title>
+<title>学无忧 · 自主探究实验室</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23e5457a'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='white'%3E%E5%AD%A6%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="./styles.css">
-<!-- 复用站点现有部署配置与会话客户端；缺失时工作区仍可独立打开 -->
+<!-- 复用站点现有部署配置、会话客户端与 Socket.IO 客户端；缺失时工作区仍可独立打开 -->
 <script src="../../../js/deploy-config.js"></script>
 <script src="../../../js/api.js"></script>
+<script src="../../../vendor/socketio/socket.io.min.js"></script>
 <script type="importmap">
 {"imports":{"three":"./vendor/three.module.js"}}
 </script>
@@ -19,27 +20,35 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-mark" aria-hidden="true">学</span>
-      <div><strong>学无忧</strong><small>自主探究工作区 · B 场景编辑器</small></div>
+      <div><strong>学无忧</strong><small>自主探究实验室</small></div>
     </div>
     <nav class="model-tabs" aria-label="模型切换">
       <button type="button" data-model="pendulum" class="active">单摆探究</button>
       <button type="button" data-model="matrix2d">矩阵变换</button>
+      <button type="button" data-model="spring-cart">弹簧振子</button>
+      <button type="button" data-model="surface-integral">二重积分</button>
+      <button type="button" data-model="sorting">排序算法</button>
     </nav>
     <div class="status-cluster">
       <span class="badge" id="modelStatus">模型：检测中</span>
       <span class="badge" id="apiStatus">接口：检测中</span>
+      <span class="badge" id="collabBadge" hidden>协作：未连接</span>
       <span class="badge" id="saveStatus">未保存</span>
     </div>
     <div class="top-actions">
+      <button type="button" id="btnLesson" class="soft">教学与检测</button>
+      <button type="button" id="btnCollab" class="soft">双人协作</button>
       <button type="button" id="btnBack" class="ghost">返回</button>
-      <button type="button" id="btnHelp" class="ghost">使用说明</button>
+      <button type="button" id="btnHelp" class="ghost">说明</button>
     </div>
   </header>
+
+  <div id="shareBanner" class="share-banner" role="status" hidden></div>
 
   <div class="workspace">
     <aside class="panel panel-left" aria-label="器材与案例">
       <section class="panel-section">
-        <h3>器材与案例</h3>
+        <h3>标准实验案例</h3>
         <div id="presetList" class="preset-list"></div>
       </section>
       <section class="panel-section">
@@ -57,7 +66,7 @@
     <main class="center">
       <div class="stage-wrap">
         <canvas id="stage3d" aria-label="三维实验区域"></canvas>
-        <div class="stage-hint" id="stageHint">点击组件选中 · 暂停后拖动摆球改变初始角 · 滚轮缩放</div>
+        <div class="stage-hint" id="stageHint">点击选中 · 拖摆球调初始角 · 拖空白处环绕视角 · 滚轮缩放 · 双击复位</div>
         <div class="toast" id="toast" role="status" hidden></div>
       </div>
 
@@ -91,8 +100,8 @@
             <h3 id="chartTitle">角度曲线</h3>
             <button type="button" id="btnCompare" class="linklike">与上一轮对照</button>
           </div>
-          <canvas id="chart" aria-label="角度曲线"></canvas>
-          <div id="chartLegend" class="chart-legend">实线为本轮，虚线为上一轮；每条曲线标注自己的摆长。</div>
+          <canvas id="chart" aria-label="实验曲线与步骤图"></canvas>
+          <div id="chartLegend" class="chart-legend">实线为本轮，虚线为上一轮对照；修改参数自动保留上一轮用于 AI 与曲线对比。</div>
         </div>
         <div class="result-box">
           <div class="box-head"><h3>结果与观测</h3></div>
@@ -111,19 +120,20 @@
         <div id="envEditor"></div>
       </section>
       <section class="panel-section">
-        <h3>AI 与自然语言</h3>
+        <h3>AI 规划与解释</h3>
+        <div id="aiQuickChips" class="quick-chips"></div>
         <textarea id="aiInput" rows="3" placeholder="例如：创建两个摆长分别为 1 米和 2 米的单摆，初始角都是 10 度"></textarea>
         <div class="row">
           <button type="button" id="btnPlan" class="primary">生成并应用</button>
           <button type="button" id="btnExplain" class="soft">解释结果</button>
         </div>
-        <div id="aiOutput" class="ai-output"><p class="empty-hint">AI 计划会先显示修改了哪些组件与默认值；接口不可用时标注演示模式。</p></div>
+        <div id="aiOutput" class="ai-output"><p class="empty-hint">支持自然语言调参与基于实测数据的双轮对照解释。</p></div>
       </section>
       <section class="panel-section">
         <h3>探究记录</h3>
         <label class="stack-label">问题<textarea id="noteQuestion" rows="2" placeholder="我想研究什么？"></textarea></label>
         <label class="stack-label">预测<textarea id="notePrediction" rows="2" placeholder="我的预测是……"></textarea></label>
-        <label class="stack-label">结论<textarea id="noteConclusion" rows="2" placeholder="观察曲线后我的结论是……"></textarea></label>
+        <label class="stack-label">结论<textarea id="noteConclusion" rows="2" placeholder="观察结果后我的结论是……"></textarea></label>
         <button type="button" id="btnAutoNote" class="soft">引用本轮配置与观测</button>
       </section>
     </aside>
@@ -133,7 +143,9 @@
     <button type="button" id="btnSave" class="primary">保存记录</button>
     <button type="button" id="btnSaveLocal" class="soft">保存到本机</button>
     <button type="button" id="btnOpen" class="soft">打开记录</button>
+    <button type="button" id="btnShare" class="soft">分享只读链接</button>
     <button type="button" id="btnCopy" class="soft">复制实验</button>
+    <button type="button" id="btnExportReport" class="soft">导出报告 MD</button>
     <button type="button" id="btnExport" class="soft">导出 JSON</button>
     <label class="filebtn soft">导入 JSON<input type="file" id="importFile" accept="application/json,.json" hidden></label>
     <div id="saveNotice" class="save-notice" role="status" hidden></div>
@@ -141,24 +153,51 @@
   </footer>
 </div>
 
+<!-- 教学引导与随堂检测弹层 -->
+<div class="modal" id="lessonModal" hidden>
+  <div class="modal-card modal-wide">
+    <button type="button" class="modal-close" id="btnCloseLesson" aria-label="关闭">×</button>
+    <div id="lessonContent"></div>
+  </div>
+</div>
+
+<!-- 双人实时协作实验弹层 -->
+<div class="modal" id="collabModal" hidden>
+  <div class="modal-card">
+    <button type="button" class="modal-close" id="btnCloseCollab" aria-label="关闭">×</button>
+    <h2>双人实时协作实验室</h2>
+    <p class="modal-note">与同学加入同一个协作房间，共享实验配置、时间轴快照与运行状态；持有器材控制权的一方修改参数时，另一端实时同步。</p>
+    <div class="collab-controls">
+      <button type="button" id="btnCollabCreate" class="primary">创建新协作房</button>
+      <div class="collab-join-row">
+        <input type="text" id="collabCodeInput" maxlength="10" placeholder="输入 6 位房间码" aria-label="协作房间码">
+        <button type="button" id="btnCollabJoin" class="soft">加入房间</button>
+      </div>
+    </div>
+    <div id="collabRoomInfo" class="collab-room-info"><p class="empty-hint">尚未加入协作房。需先登录云端账号。</p></div>
+    <div class="collab-actions">
+      <button type="button" id="btnCollabClaim" class="soft" hidden>接管器材控制权</button>
+      <button type="button" id="btnCollabLeave" class="ghost" hidden>退出协作房</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="helpModal" hidden>
   <div class="modal-card">
     <button type="button" class="modal-close" id="btnCloseHelp" aria-label="关闭">×</button>
-    <h2>自主探究工作区使用说明</h2>
+    <h2>自主探究实验室使用说明</h2>
     <ol>
-      <li>从左侧案例载入或直接用 AI 输入“创建两个摆长分别为 1 米和 2 米的单摆，初始角都是 10 度”。</li>
-      <li>点击组件或三维物体选中；暂停后可拖动摆球改变初始角，右侧可精确输入数值或拖动滑块。</li>
-      <li>点击“开始”运行，观察角度曲线与周期、能量数据；修改参数会自动开始新一轮，旧轮曲线保留为虚线。</li>
-      <li>拖动时间轴回到 5 秒等历史时刻，模型会恢复真实快照，再次点击“开始”即可从该时刻继续。</li>
-      <li>填写问题、预测、结论，点击“引用本轮配置与观测”，再保存记录；刷新后可从“打开记录”恢复。</li>
+      <li>顶部可在 5 类数理实验间切换：单摆探究、二维矩阵变换、弹簧振子、二重积分与排序算法可视化。</li>
+      <li>从左侧载入标准案例，点击顶栏“教学与检测”查看研究问题、公式条件并完成随堂检测（自动同步错题本与学习币）。</li>
+      <li>点击三维装置选中，拖动单摆球可调初始角，拖动空白处可 360° 环绕观察金属/木台面质感，双击复位视角。</li>
+      <li>修改参数会自动保留上一轮对照，点击“解释结果”可把两轮参数与实测数据一并交给 AI 分析。</li>
+      <li>支持云端保存/更新/删除、生成只读分享链接、导出结构化 Markdown 实验报告以及“双人协作”实时联动实验。</li>
     </ol>
-    <p class="modal-note">模型来源与 AI 接口状态显示在顶栏。标注“预览/演示”时表示 C 的计算模块或 A 的接口尚未接入，界面仍按共同协议运行。</p>
+    <p class="modal-note">模型来源与后端接口状态显示在顶栏，所有计算与快照均在本地精确求解并按统一协议持久化。</p>
   </div>
 </div>
 
 <script type="module">
-  // 单一启动所有权：先尝试构建包，构建包缺失时才用源码入口。
-  // 必须等待模块导出的 bootstrap() 完成，不能只看导入是否返回。
   const sources = ['./app.bundle.js', './src/app.js'];
   let booted = false;
   let lastError = null;
@@ -174,7 +213,6 @@
     try {
       if (typeof module.bootstrap === 'function') await module.bootstrap();
     } catch (error) {
-      // 初始化真实失败：保留错误，不再启动第二个入口，避免重复渲染器与监听器
       lastError = error;
       break;
     }

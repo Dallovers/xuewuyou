@@ -198,3 +198,29 @@ test('R2-SESSION-03 账号切换后发起新请求会自动中止旧账号在途
   );
   services.dispose();
 });
+
+test('R2-API-08 删除记录、分享、只读查看、随堂检测与双轮对照解释接口', async () => {
+  setGlobals();
+  const calls = mockFetch((url, options) => {
+    if (options.method === 'DELETE') return jsonResponse({ ok: true, deletedId: 'r1' });
+    if (url.endsWith('/share')) return jsonResponse({ ok: true, shareToken: 'tok12345', recordId: 'r1', sharePath: '/js/features/exploration/index.html?share=tok12345' });
+    if (url.includes('/shared?token=')) return jsonResponse({ ok: true, readOnly: true, record: { id: 'r1', title: 'Shared' } });
+    if (url.endsWith('/quiz/submit')) return jsonResponse({ ok: true, correct: true, coinsGained: 10, walletBalance: 10, answerKey: 'A', explanation: 'ok' });
+    if (url.endsWith('/explain')) return jsonResponse({ ok: true, answer: '双轮分析', evidence: [], generated: true });
+    return jsonResponse({ ok: true });
+  });
+  const services = createServices({ onStatus() {} });
+  const del = await services.deleteRecord('r1');
+  assert.equal(del.deletedId, 'r1');
+  const share = await services.shareRecord('r1');
+  assert.equal(share.shareToken, 'tok12345');
+  const pub = await services.getSharedRecord('tok12345');
+  assert.equal(pub.readOnly, true);
+  const quiz = await services.submitQuiz('quiz-pendulum-1', 0);
+  assert.equal(quiz.coinsGained, 10);
+  const exp = await services.explain('对比两轮', createDefaultScene('pendulum'), { objects: [] }, { previousRun: { config: createDefaultScene('pendulum') } });
+  assert.equal(exp.source, 'api');
+  const expCall = calls.find(c => c.url.endsWith('/explain'));
+  assert.ok(JSON.parse(expCall.options.body).previousRun);
+  services.dispose();
+});

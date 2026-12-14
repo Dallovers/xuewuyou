@@ -1,4 +1,4 @@
-/**
+﻿/**
  * C05 计算模型正确性、数值误差、快照恢复、边界校验与教学内容回归测试。
  * 运行方式：node --test js/features/exploration/models/test/models.test.mjs
  */
@@ -87,7 +87,7 @@ function makeMatrixScene({
 }
 
 test('C01: 所有预设通过校验、可独立创建运行，且副本深拷贝隔离', () => {
-  assert.equal(presets.length, 7);
+  assert.equal(presets.length, 14);
   for (const item of presets) {
     const validated = validateScene(item.scene);
     assert.equal(validated.modelId, item.modelId);
@@ -630,12 +630,15 @@ test('C05: 负向输入与边界检查（含 60° 精确边界、1000°、NaN、
 });
 
 test('C06: 教学课程结构完整且参考结果与实际模型计算一一吻合', () => {
-  assert.equal(lessons.length, 2);
+  assert.equal(lessons.length, 5);
   const pendulumLesson = getLessonByModelId('pendulum');
   const matrixLesson = getLessonByModelId('matrix2d');
-  assert.ok(pendulumLesson && matrixLesson);
+  const springLesson = getLessonByModelId('spring-cart');
+  const surfaceLesson = getLessonByModelId('surface-integral');
+  const sortingLesson = getLessonByModelId('sorting');
+  assert.ok(pendulumLesson && matrixLesson && springLesson && surfaceLesson && sortingLesson);
 
-  for (const lesson of [pendulumLesson, matrixLesson]) {
+  for (const lesson of [pendulumLesson, matrixLesson, springLesson, surfaceLesson, sortingLesson]) {
     assert.ok(lesson.researchQuestion.length > 0);
     assert.ok(lesson.steps.length >= 3);
     assert.ok(lesson.assumptions.length >= 3);
@@ -679,6 +682,92 @@ test('C06: 教学课程结构完整且参考结果与实际模型计算一一吻
     ref.vectors.forEach((v, idx) => {
       assert.deepEqual(obj.vectors[idx].output, v.expectedOutput);
     });
+    model.dispose();
+  }
+});
+
+test('C07: 弹簧振子周期、阻尼衰减、能量守恒与快照恢复验证', () => {
+  const model = createModel(getPresetById('spring-stiffness-compare').scene);
+  model.step(8);
+  const snap8 = JSON.parse(JSON.stringify(model.snapshot()));
+  model.step(4);
+  const cont12 = model.sample();
+
+  // k=16 vs k=64 -> T0 = pi/2 vs pi/4，周期比 2:1
+  const s1 = cont12.objects[0];
+  const s2 = cont12.objects[1];
+  assert.equal(s1.periodStatus, 'measured');
+  assert.equal(s2.periodStatus, 'measured');
+  assert.ok(Math.abs(s1.measuredPeriod - Math.PI / 2) / (Math.PI / 2) < 0.001);
+  assert.ok(Math.abs(s2.measuredPeriod - Math.PI / 4) / (Math.PI / 4) < 0.001);
+  assert.ok(Math.abs(s1.measuredPeriod / s2.measuredPeriod - 2) < 0.002);
+
+  // 快照恢复后继续 4s 与连续运行完全一致
+  model.restore(snap8);
+  model.step(4);
+  const rest12 = model.sample();
+  assert.ok(Math.abs(rest12.objects[0].x - cont12.objects[0].x) < 1e-12);
+  assert.ok(Math.abs(rest12.objects[0].v - cont12.objects[0].v) < 1e-12);
+  model.dispose();
+
+  // 有阻尼能量衰减
+  const dampModel = createModel(getPresetById('spring-damping-compare').scene);
+  const e0 = dampModel.sample().objects[1].energy;
+  dampModel.step(6);
+  const eAfter = dampModel.sample().objects[1].energy;
+  assert.ok(eAfter < e0 * 0.05);
+  dampModel.dispose();
+});
+
+test('C07: 二元曲面与二重积分中点黎曼和收敛、马鞍面对称抵消与快照恢复', () => {
+  // 抛物面精确积分 128/9，且 N=20 误差小于 N=6 误差
+  const coarse = createModel({
+    schemaVersion: SCHEMA_VERSION, title: '粗网格', modelId: 'surface-integral', modelVersion: MODEL_VERSION,
+    objects: [{ id: 's1', kind: 'surface-integral', position: [0, 0, 0], params: { fnId: 'paraboloid', xMin: -2, xMax: 2, yMin: -2, yMax: 2, gridN: 6 } }],
+    environment: {}, measurement: { duration: 5, sampleHz: 30 }
+  });
+  const fine = createModel({
+    schemaVersion: SCHEMA_VERSION, title: '细网格', modelId: 'surface-integral', modelVersion: MODEL_VERSION,
+    objects: [{ id: 's1', kind: 'surface-integral', position: [0, 0, 0], params: { fnId: 'paraboloid', xMin: -2, xMax: 2, yMin: -2, yMax: 2, gridN: 20 } }],
+    environment: {}, measurement: { duration: 5, sampleHz: 30 }
+  });
+  const sCoarse = coarse.sample().objects[0];
+  const sFine = fine.sample().objects[0];
+  assert.ok(Math.abs(sFine.referenceIntegral - 128 / 9) < 1e-10);
+  assert.ok(sFine.absError < sCoarse.absError / 5);
+  coarse.dispose();
+  fine.dispose();
+
+  // 马鞍面对称区域精确为 0
+  const saddle = createModel(getPresetById('surface-saddle-symmetry').scene);
+  saddle.step(2);
+  const ss = saddle.sample().objects[0];
+  assert.ok(Math.abs(ss.referenceIntegral) < 1e-12);
+  assert.ok(Math.abs(ss.riemannSum) < 1e-12);
+  saddle.dispose();
+});
+
+test('C07: 排序算法（冒泡/插入/选择/快速）均准确排序并支持快照精确回放', () => {
+  const input = [38, 15, 62, 27, 9, 51, 23, 44];
+  const expected = [9, 15, 23, 27, 38, 44, 51, 62];
+  for (const algorithm of ['bubble', 'insertion', 'selection', 'quick']) {
+    const model = createModel({
+      schemaVersion: SCHEMA_VERSION, title: algorithm, modelId: 'sorting', modelVersion: MODEL_VERSION,
+      objects: [{ id: 'sort-1', kind: 'sorting', position: [0, 0, 0], params: { algorithm, values: input } }],
+      environment: {}, measurement: { duration: 30, sampleHz: 30 }
+    });
+    model.step(2.0);
+    const snapMid = JSON.parse(JSON.stringify(model.snapshot()));
+    const midSample = model.sample().objects[0];
+    model.step(25.0);
+    const endSample = model.sample().objects[0];
+    assert.equal(endSample.isComplete, true, algorithm);
+    assert.deepEqual(endSample.array, expected, algorithm);
+    assert.ok(endSample.comparisons > 0, algorithm);
+
+    model.restore(snapMid);
+    assert.deepEqual(model.sample().objects[0].array, midSample.array);
+    assert.equal(model.sample().objects[0].stepIndex, midSample.stepIndex);
     model.dispose();
   }
 });

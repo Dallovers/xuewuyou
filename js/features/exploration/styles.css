@@ -186,3 +186,61 @@ th { color: var(--muted); font-weight: 600; }
 .boot-error h2 { margin: 0; font-size: 18px; color: #1f2937; }
 .boot-error p { margin: 0; max-width: 560px; color: #64748b; font-size: 13px; line-height: 1.8; }
 .boot-error button { border: 1px solid #e5457a; background: #e5457a; color: #fff; border-radius: 9px; padding: 8px 16px; font-weight: 600; }
+
+/* 新增：只读分享条、快捷芯片、记录项删除、教学检测与双人协作弹层 */
+.share-banner {
+  background: linear-gradient(90deg, #eff6ff, #fdf2f8);
+  border-bottom: 1px solid var(--line);
+  padding: 9px 18px;
+  font-size: 12px;
+  color: #1e3a8a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.share-banner[hidden] { display: none; }
+.badge[hidden] { display: none; }
+.quick-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.chip-btn {
+  border: 1px solid var(--line); background: var(--soft); color: #334155;
+  border-radius: 12px; padding: 4px 10px; font-size: 11px; line-height: 1.45;
+  text-align: left; cursor: pointer;
+}
+.chip-btn:hover { border-color: var(--pink); color: var(--pink); background: #fff5f8; }
+.record-row { display: inline-flex; align-items: stretch; gap: 2px; }
+.record-delete {
+  border: 1px solid var(--line); border-radius: 9px; padding: 0 8px;
+  background: #fff; color: #94a3b8; font-size: 13px; cursor: pointer;
+}
+.record-delete:hover { border-color: #ef4444; color: #dc2626; background: #fef2f2; }
+.param-select {
+  width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+  font-size: 12px; background: #fff; color: #0f172a;
+}
+.modal-wide { max-width: 720px; max-height: 86vh; overflow-y: auto; }
+.lesson-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #e0f2fe; color: #0369a1; margin-bottom: 6px; }
+.lesson-block { margin: 12px 0; padding: 10px 12px; border-radius: 11px; background: var(--soft); border: 1px solid var(--line); font-size: 12.5px; line-height: 1.7; }
+.lesson-block h4 { margin: 0 0 6px; font-size: 13px; color: #0f172a; }
+.lesson-block ul, .lesson-block ol { margin: 4px 0 0; padding-left: 18px; }
+.quiz-options { display: grid; gap: 6px; margin: 10px 0; }
+.quiz-opt {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer; font-size: 12.5px;
+}
+.quiz-opt:hover { border-color: var(--cyan); }
+.quiz-feedback { margin-top: 8px; padding: 9px 11px; border-radius: 9px; font-size: 12.5px; line-height: 1.65; }
+.quiz-feedback.ok { background: #ecfdf5; border: 1px solid #86efac; color: #14532d; }
+.quiz-feedback.err { background: #fff1f2; border: 1px solid #fda4af; color: #881337; }
+.collab-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
+.collab-join-row { display: flex; gap: 6px; flex: 1; min-width: 210px; }
+.collab-join-row input { flex: 1; border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; font-size: 13px; text-transform: uppercase; }
+.collab-room-info { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft); font-size: 12.5px; line-height: 1.7; }
+.collab-actions { display: flex; gap: 8px; margin-top: 12px; }
+.collab-actions button[hidden] { display: none; }
+@media (max-width: 760px) {
+  .model-tabs { width: 100%; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+  .model-tabs button { flex: 0 0 auto; white-space: nowrap; }
+  .actionbar button, .actionbar label { padding: 7px 10px; font-size: 12px; }
+}

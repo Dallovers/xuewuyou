@@ -20,7 +20,7 @@ const path = require('node:path');
 const contract = require('../../shared/exploration-contract.cjs');
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'xwy-exploration-test-'));
-let server, integrations, community, studyRooms, campusLive, store;
+let server, integrations, community, studyRooms, campusLive, explorationCollab, store;
 let base, tokenA, tokenB;
 let mockAiServer, mockAiBase;
 let mockAiHandler = null;
@@ -61,7 +61,7 @@ before(async () => {
   mockAiBase = `http://127.0.0.1:${mockAiServer.address().port}`;
 
   store = require('../lib/store');
-  ({ server, integrations, community, studyRooms, campusLive } = require('../server'));
+  ({ server, integrations, community, studyRooms, campusLive, explorationCollab } = require('../server'));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = 'http://127.0.0.1:' + server.address().port;
 
@@ -78,6 +78,7 @@ before(async () => {
 });
 
 after(async () => {
+  if (explorationCollab) explorationCollab.close();
   if (campusLive) campusLive.close();
   if (studyRooms) studyRooms.close();
   if (integrations) await integrations.close();
@@ -484,4 +485,142 @@ test('A04 [受控本地模拟上游]: explain 引用配置、理论与实测数�
   assert.ok(expMat.evidence.some((e) => e.label.includes('可逆性') && e.value === '可逆'));
 
   store.set('aiConfig', 'main', {});
+});
+
+test('Phase 1/3: 删除记录、只读分享链接、删除吊销分享、双轮对照 AI 解释与随堂检测联动错题本/学习币', async () => {
+  const id = crypto.randomUUID();
+  const scene = contract.createDefaultScene('pendulum', '可分享探究实验');
+  const created = await api('POST', '/scenes', { id, title: scene.title, scene, notes: { question: 'Q', prediction: 'P', conclusion: 'C' } }, tokenA);
+  assert.equal(created.status, 200);
+
+  // 1. 生成只读分享链接，他人不能为别人的记录生成分享
+  const badShare = await api('POST', '/share', { id }, tokenB);
+  assert.equal(badShare.status, 404);
+  const shared = await api('POST', '/share', { id }, tokenA);
+  assert.equal(shared.status, 200);
+  assert.ok(shared.shareToken && shared.readOnly === true);
+
+  // 2. 无需登录即可只读读取分享记录，且不暴露 ownerId
+  const pub = await api('GET', `/shared?token=${encodeURIComponent(shared.shareToken)}`, undefined, '');
+  assert.equal(pub.status, 200);
+  assert.equal(pub.readOnly, true);
+  assert.equal(pub.record.title, '可分享探究实验');
+  assert.equal(pub.record.ownerId, undefined);
+
+  // 3. 双轮对照 AI 解释（受控本地模拟上游）
+  store.set('aiConfig', 'main', { provider: 'deepseek', apiKey: 'controlled-test-key', base: mockAiBase, model: 'test-model' });
+  let capturedPrompt = '';
+  mockAiHandler = (req, res, body) => {
+    capturedPrompt = body.messages.map((m) => m.content).join('\n');
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: '两轮对比显示摆长从 1 m 增至 2 m 后周期增大约 √2 倍。' } }] }));
+  };
+  const prevScene = contract.createDefaultScene('pendulum', '第一轮');
+  const curScene = contract.applyOperations(prevScene, [{ type: 'set-param', targetId: 'pendulum-1', name: 'length', value: 2 }]);
+  const expCompare = await api('POST', '/explain', {
+    question: '对比两轮实验周期变化',
+    scene: curScene,
+    observations: { source: 'simulation', hasRun: true, objects: [{ id: 'pendulum-1', measuredPeriod: 2.842 }] },
+    previousRun: { config: prevScene, observations: { objects: [{ id: 'pendulum-1', measuredPeriod: 2.010 }] } }
+  }, tokenA);
+  assert.equal(expCompare.status, 200);
+  assert.ok(expCompare.evidence.some((e) => e.source === 'comparison'));
+  assert.ok(capturedPrompt.includes('两轮对照参数变化') || capturedPrompt.includes('2.01'));
+  store.set('aiConfig', 'main', {});
+
+  // 4. 随堂检测判分：答错写入主站错题本，答对首次发放 10 学习币、重复答对不重复发币
+  const wrong = await api('POST', '/quiz/submit', { quizId: 'quiz-pendulum-1', answerIndex: 2 }, tokenA);
+  assert.equal(wrong.status, 200);
+  assert.equal(wrong.correct, false);
+  assert.equal(wrong.recordedToMistakes, true);
+  assert.equal(wrong.coinsGained, 0);
+  const dataAfterWrong = await (await fetch(base + '/api/data', { headers: { Authorization: 'Bearer ' + tokenA } })).json();
+  assert.ok(dataAfterWrong.data.mistakes.some((m) => m.qid === 'quiz-pendulum-1'));
+
+  const right1 = await api('POST', '/quiz/submit', { quizId: 'quiz-pendulum-1', answerIndex: 0 }, tokenA);
+  assert.equal(right1.status, 200);
+  assert.equal(right1.correct, true);
+  assert.equal(right1.coinsGained, 10);
+  const right2 = await api('POST', '/quiz/submit', { quizId: 'quiz-pendulum-1', answerIndex: 0 }, tokenA);
+  assert.equal(right2.status, 200);
+  assert.equal(right2.coinsGained, 0);
+
+  // 5. 账号 B 不能删除账号 A 的记录，账号 A 删除后记录与分享链接均失效
+  assert.equal((await api('DELETE', `/scene?id=${id}`, undefined, tokenB)).status, 404);
+  const delRes = await api('DELETE', `/scene?id=${id}`, undefined, tokenA);
+  assert.equal(delRes.status, 200);
+  assert.equal(delRes.deletedId, id);
+  assert.equal((await api('GET', `/scene?id=${id}`, undefined, tokenA)).status, 404);
+  assert.equal((await api('GET', `/shared?token=${encodeURIComponent(shared.shareToken)}`, undefined, '')).status, 404);
+});
+
+test('Phase 4: 双人实时协作实验室（创建/加入、控制权仲裁、协议校验同步、运行态与断线重连恢复）', async () => {
+  const { io } = require('socket.io-client');
+  const connect = (token) => new Promise((resolve, reject) => {
+    const s = io(`${base}/community`, { auth: { token }, transports: ['websocket'], reconnection: false });
+    s.once('connect', () => resolve(s));
+    s.once('connect_error', reject);
+  });
+  const emitAck = (socket, event, payload) => new Promise((resolve) => socket.emit(event, payload, resolve));
+
+  const sockA = await connect(tokenA);
+  const sockB = await connect(tokenB);
+  try {
+    const initialScene = contract.createDefaultScene('spring-cart', '双人弹簧协作');
+    const created = await emitAck(sockA, 'exploration:create', { scene: initialScene });
+    assert.equal(created.ok, true);
+    const roomCode = created.room.code;
+    assert.equal(created.room.version, 1);
+
+    const joined = await emitAck(sockB, 'exploration:join', { roomCode });
+    assert.equal(joined.ok, true);
+    assert.equal(joined.room.members.length, 2);
+
+    // 账号 B 无控制权时修改配置被拒绝
+    const denied = await emitAck(sockB, 'exploration:op', {
+      roomCode,
+      baseVersion: 1,
+      operations: [{ type: 'set-param', targetId: 'spring-1', name: 'stiffness', value: 36 }]
+    });
+    assert.equal(denied.ok, false);
+    assert.equal(denied.code, 'NOT_CONTROLLER');
+
+    // 账号 B 接管控制权并修改劲度系数，账号 A 实时收到 synced 推送
+    const syncedOnA = new Promise((resolve) => sockA.once('exploration:synced', resolve));
+    const claimed = await emitAck(sockB, 'exploration:claim', { roomCode });
+    assert.equal(claimed.ok, true);
+    const applied = await emitAck(sockB, 'exploration:op', {
+      roomCode,
+      baseVersion: 1,
+      operations: [{ type: 'set-param', targetId: 'spring-1', name: 'stiffness', value: 36 }]
+    });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.version, 2);
+    const recvA = await syncedOnA;
+    assert.equal(recvA.scene.objects[0].params.stiffness, 36);
+
+    // 同步运行快照后，账号 A 断线重连重新加入仍可恢复最新版本与快照
+    const runAck = await emitAck(sockB, 'exploration:run-state', {
+      roomCode,
+      running: false,
+      time: 3.5,
+      runtimeSnapshot: { modelId: 'spring-cart', modelVersion: 1, time: 3.5, stepCount: 840 }
+    });
+    assert.equal(runAck.ok, true);
+
+    sockA.disconnect();
+    const sockA2 = await connect(tokenA);
+    try {
+      const rejoined = await emitAck(sockA2, 'exploration:join', { roomCode });
+      assert.equal(rejoined.ok, true);
+      assert.equal(rejoined.room.version, 2);
+      assert.equal(rejoined.room.scene.objects[0].params.stiffness, 36);
+      assert.equal(rejoined.room.runtimeSnapshot.time, 3.5);
+    } finally {
+      sockA2.disconnect();
+    }
+  } finally {
+    sockA.disconnect();
+    sockB.disconnect();
+  }
 });

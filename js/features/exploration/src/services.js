@@ -381,8 +381,10 @@ export function createServices({ onStatus } = {}) {
 
     async explain(question, scene, observations, options = {}) {
       const requestSession = options.expectedSession || currentSessionKey();
+      const bodyPayload = { question, scene, observations };
+      if (options.previousRun) bodyPayload.previousRun = options.previousRun;
       try {
-        const data = await request('/explain', { method: 'POST', body: JSON.stringify({ question, scene, observations }), expectedSession: requestSession });
+        const data = await request('/explain', { method: 'POST', body: JSON.stringify(bodyPayload), expectedSession: requestSession });
         if (currentSessionKey() !== requestSession) throw new SessionChangedError();
         if (data && typeof data.answer === 'string') return { ...data, source: 'api', sessionKey: requestSession };
         throw new ApiError(200, 'INVALID_ANSWER', '后端未返回解释内容');
@@ -429,6 +431,33 @@ export function createServices({ onStatus } = {}) {
       if (currentSessionKey() !== requestSession) throw new SessionChangedError();
       if (!data.record) throw new ApiError(200, 'INVALID_RECORD', '更新成功但未返回记录');
       return { source: 'api', record: data.record, sessionKey: requestSession };
+    },
+
+    async deleteRecord(id, options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
+      const data = await request(`/scene?id=${encodeURIComponent(id)}`, { method: 'DELETE', expectedSession: requestSession });
+      if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+      return { source: 'api', deletedId: data.deletedId || id, sessionKey: requestSession };
+    },
+
+    async shareRecord(id, options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
+      const data = await request('/share', { method: 'POST', body: JSON.stringify({ id }), expectedSession: requestSession });
+      if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+      return { source: 'api', shareToken: data.shareToken, sharePath: data.sharePath, recordId: data.recordId };
+    },
+
+    async getSharedRecord(token) {
+      const data = await request(`/shared?token=${encodeURIComponent(token)}`);
+      if (!data.record) throw new ApiError(200, 'INVALID_RECORD', '分享记录数据为空');
+      return { source: 'shared', readOnly: true, record: data.record };
+    },
+
+    async submitQuiz(quizId, answerIndex, options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
+      const data = await request('/quiz/submit', { method: 'POST', body: JSON.stringify({ quizId, answerIndex }), expectedSession: requestSession });
+      if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+      return { source: 'api', ...data };
     },
 
     async getRecord(id, options = {}) {

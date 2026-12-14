@@ -5,7 +5,7 @@
 
 export const SCHEMA_VERSION = 1;
 export const MODEL_VERSION = 1;
-export const SUPPORTED_MODELS = Object.freeze(['pendulum', 'matrix2d']);
+export const SUPPORTED_MODELS = Object.freeze(['pendulum', 'matrix2d', 'spring-cart', 'surface-integral', 'sorting']);
 export const MIN_OBJECTS = 1;
 export const MAX_OBJECTS = 4;
 export const POSITION_MIN = -5;
@@ -29,6 +29,30 @@ export const MATRIX_LIMITS = Object.freeze({
   maxVectors: 4
 });
 
+export const SPRING_LIMITS = Object.freeze({
+  mass: Object.freeze({ min: 0.1, max: 10, unit: 'kg', label: '质量' }),
+  stiffness: Object.freeze({ min: 0.5, max: 100, unit: 'N/m', label: '劲度系数' }),
+  damping: Object.freeze({ min: 0, max: 5, unit: 'N·s/m', label: '阻尼系数' }),
+  x0: Object.freeze({ min: -2, max: 2, unit: 'm', label: '初始位移' }),
+  v0: Object.freeze({ min: -10, max: 10, unit: 'm/s', label: '初始速度' })
+});
+
+export const SURFACE_LIMITS = Object.freeze({
+  fnIds: Object.freeze(['paraboloid', 'saddle', 'gaussian', 'wave']),
+  coordMin: -3,
+  coordMax: 3,
+  gridMin: 4,
+  gridMax: 24
+});
+
+export const SORTING_LIMITS = Object.freeze({
+  algorithms: Object.freeze(['bubble', 'insertion', 'selection', 'quick']),
+  minLength: 3,
+  maxLength: 16,
+  valueMin: -100,
+  valueMax: 100
+});
+
 export const MEASUREMENT_LIMITS = Object.freeze({
   duration: Object.freeze({ min: 0.1, max: 30, unit: 's', label: '测量时长' }),
   sampleHz: Object.freeze({ min: 1, max: 240, unit: 'Hz', label: '采样频率' })
@@ -36,6 +60,9 @@ export const MEASUREMENT_LIMITS = Object.freeze({
 
 const PENDULUM_PARAM_KEYS = ['length', 'mass', 'theta0', 'omega0', 'damping'];
 const MATRIX_PARAM_KEYS = ['matrix', 'vectors'];
+const SPRING_PARAM_KEYS = ['mass', 'stiffness', 'damping', 'x0', 'v0'];
+const SURFACE_PARAM_KEYS = ['fnId', 'xMin', 'xMax', 'yMin', 'yMax', 'gridN'];
+const SORTING_PARAM_KEYS = ['algorithm', 'values'];
 
 /**
  * 构造可定位字段与错误码的校验异常。
@@ -284,6 +311,61 @@ function validateMatrixParams(params, prefix) {
   };
 }
 
+function validateSpringParams(params, prefix) {
+  assertCondition(isPlainObject(params), prefix, 'INVALID_PARAMS', '弹簧参数必须是对象');
+  assertNoUnknownKeys(params, SPRING_PARAM_KEYS, prefix, 'UNKNOWN_PARAM');
+  const out = {};
+  for (const key of SPRING_PARAM_KEYS) {
+    assertCondition(Object.prototype.hasOwnProperty.call(params, key), `${prefix}.${key}`, 'MISSING_PARAM', `缺少弹簧参数：${key}`);
+    const spec = SPRING_LIMITS[key];
+    out[key] = assertFiniteInRange(params[key], spec.min, spec.max, `${prefix}.${key}`, spec.label, spec.unit);
+  }
+  return out;
+}
+
+function validateSurfaceParams(params, prefix) {
+  assertCondition(isPlainObject(params), prefix, 'INVALID_PARAMS', '曲面积分参数必须是对象');
+  assertNoUnknownKeys(params, SURFACE_PARAM_KEYS, prefix, 'UNKNOWN_PARAM');
+  assertCondition(
+    typeof params.fnId === 'string' && SURFACE_LIMITS.fnIds.includes(params.fnId),
+    `${prefix}.fnId`,
+    'INVALID_PARAM',
+    `不支持的曲面函数：${params.fnId}，仅支持 ${SURFACE_LIMITS.fnIds.join('、')}`
+  );
+  const xMin = assertFiniteInRange(params.xMin, SURFACE_LIMITS.coordMin, SURFACE_LIMITS.coordMax, `${prefix}.xMin`, 'x 下界');
+  const xMax = assertFiniteInRange(params.xMax, SURFACE_LIMITS.coordMin, SURFACE_LIMITS.coordMax, `${prefix}.xMax`, 'x 上界');
+  assertCondition(xMin < xMax, `${prefix}.xMax`, 'OUT_OF_RANGE', 'x 上界必须严格大于 x 下界');
+  const yMin = assertFiniteInRange(params.yMin, SURFACE_LIMITS.coordMin, SURFACE_LIMITS.coordMax, `${prefix}.yMin`, 'y 下界');
+  const yMax = assertFiniteInRange(params.yMax, SURFACE_LIMITS.coordMin, SURFACE_LIMITS.coordMax, `${prefix}.yMax`, 'y 上界');
+  assertCondition(yMin < yMax, `${prefix}.yMax`, 'OUT_OF_RANGE', 'y 上界必须严格大于 y 下界');
+  const gridN = assertFiniteInRange(params.gridN, SURFACE_LIMITS.gridMin, SURFACE_LIMITS.gridMax, `${prefix}.gridN`, '网格划分数');
+  assertCondition(Number.isInteger(gridN), `${prefix}.gridN`, 'INVALID_NUMBER', '网格划分数 gridN 必须是整数');
+  return { fnId: params.fnId, xMin, xMax, yMin, yMax, gridN };
+}
+
+function validateSortingParams(params, prefix) {
+  assertCondition(isPlainObject(params), prefix, 'INVALID_PARAMS', '排序参数必须是对象');
+  assertNoUnknownKeys(params, SORTING_PARAM_KEYS, prefix, 'UNKNOWN_PARAM');
+  assertCondition(
+    typeof params.algorithm === 'string' && SORTING_LIMITS.algorithms.includes(params.algorithm),
+    `${prefix}.algorithm`,
+    'INVALID_PARAM',
+    `不支持的排序算法：${params.algorithm}，仅支持 ${SORTING_LIMITS.algorithms.join('、')}`
+  );
+  assertCondition(
+    Array.isArray(params.values) &&
+      params.values.length >= SORTING_LIMITS.minLength &&
+      params.values.length <= SORTING_LIMITS.maxLength,
+    `${prefix}.values`,
+    'INVALID_VALUES',
+    `待排序列长度必须在 ${SORTING_LIMITS.minLength}–${SORTING_LIMITS.maxLength} 之间`
+  );
+  const values = params.values.map((val, idx) =>
+    assertFiniteInRange(val, SORTING_LIMITS.valueMin, SORTING_LIMITS.valueMax, `${prefix}.values[${idx}]`, `数组元素[${idx}]`)
+  );
+  return { algorithm: params.algorithm, values };
+}
+
 function validateEnvironment(environment, modelId) {
   assertCondition(
     isPlainObject(environment),
@@ -432,10 +514,12 @@ export function validateScene(scene) {
     );
 
     const position = validatePosition(obj.position, `${prefix}.position`);
-    const params =
-      scene.modelId === 'pendulum'
-        ? validatePendulumParams(obj.params, `${prefix}.params`)
-        : validateMatrixParams(obj.params, `${prefix}.params`);
+    let params;
+    if (scene.modelId === 'pendulum') params = validatePendulumParams(obj.params, `${prefix}.params`);
+    else if (scene.modelId === 'matrix2d') params = validateMatrixParams(obj.params, `${prefix}.params`);
+    else if (scene.modelId === 'spring-cart') params = validateSpringParams(obj.params, `${prefix}.params`);
+    else if (scene.modelId === 'surface-integral') params = validateSurfaceParams(obj.params, `${prefix}.params`);
+    else params = validateSortingParams(obj.params, `${prefix}.params`);
 
     return {
       id: obj.id,
