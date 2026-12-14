@@ -17,7 +17,8 @@ import {
 } from './contract-guard.mjs';
 
 export const TRANSITION_DURATION = 2.0;
-export const SINGULAR_EPSILON = 1e-9;
+export const SINGULAR_EPSILON = 1e-12;
+export const NEAR_SINGULAR_EPSILON = 1e-9;
 export const INTERPOLATION_NOTE =
   '显示进度 progress ∈ [0, 1] 对应的向量 current = (1 - progress)·v + progress·(Mv) 仅为二维线性过渡动画语义，不改变最终矩阵乘法精确结果 output = Mv。';
 
@@ -39,22 +40,38 @@ function analyzeMatrix(matrix) {
   const [[a, b], [c, d]] = matrix;
   const determinant = normalizeZero(a * d - b * c);
   const areaScale = normalizeZero(Math.abs(determinant));
-  const isSingular = areaScale < SINGULAR_EPSILON;
+  const maxAbs = Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
 
-  let rank;
-  if (!isSingular) {
-    rank = 2;
-  } else if (Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d)) < SINGULAR_EPSILON) {
-    rank = 0;
-  } else {
-    rank = 1;
+  let normalizedDeterminant = 0;
+  let isSingular = true;
+  let isNearlySingular = false;
+  let rank = 0;
+
+  if (maxAbs > 0) {
+    const na = a / maxAbs;
+    const nb = b / maxAbs;
+    const nc = c / maxAbs;
+    const nd = d / maxAbs;
+    normalizedDeterminant = normalizeZero(na * nd - nb * nc);
+    const normalizedAreaScale = Math.abs(normalizedDeterminant);
+
+    isSingular = normalizedAreaScale <= SINGULAR_EPSILON;
+    isNearlySingular = !isSingular && normalizedAreaScale < NEAR_SINGULAR_EPSILON;
+    rank = isSingular ? 1 : 2;
   }
+
+  const singularityStatus = isSingular
+    ? 'singular'
+    : (isNearlySingular ? 'near-singular' : 'invertible');
 
   return {
     determinant,
     areaScale,
+    normalizedDeterminant,
     rank,
     isSingular,
+    isNearlySingular,
+    singularityStatus,
     iHatOutput: [normalizeZero(a), normalizeZero(c)],
     jHatOutput: [normalizeZero(b), normalizeZero(d)]
   };
@@ -89,8 +106,11 @@ function buildSampleObject(entry, progress) {
     progress,
     determinant: analysis.determinant,
     areaScale: analysis.areaScale,
+    normalizedDeterminant: analysis.normalizedDeterminant,
     rank: analysis.rank,
     isSingular: analysis.isSingular,
+    isNearlySingular: analysis.isNearlySingular,
+    singularityStatus: analysis.singularityStatus,
     interpolation: {
       mode: 'linear-display-only',
       transitionDuration: TRANSITION_DURATION,

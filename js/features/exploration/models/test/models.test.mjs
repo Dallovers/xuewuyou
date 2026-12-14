@@ -374,6 +374,109 @@ test('C03: 二维矩阵参考变换（单位、旋转90°、缩放、反射、�
   }
 });
 
+test('C03 回归: 尺度归一化矩阵秩与奇异性判据（小尺度单位、放大单位、缩放秩1、零矩阵与近似奇异）', () => {
+  const boundaryCases = [
+    {
+      name: '小尺度单位矩阵 [[0.00001,0],[0,0.00001]]',
+      matrix: [[0.00001, 0], [0, 0.00001]],
+      expectedRank: 2,
+      expectedSingular: false,
+      expectedNearlySingular: false,
+      expectedDetApprox: 1e-10,
+      expectedAreaApprox: 1e-10,
+      expectedNormalizedDet: 1
+    },
+    {
+      name: '放大后的单位矩阵 [[5,0],[0,5]]',
+      matrix: [[5, 0], [0, 5]],
+      expectedRank: 2,
+      expectedSingular: false,
+      expectedNearlySingular: false,
+      expectedDetApprox: 25,
+      expectedAreaApprox: 25,
+      expectedNormalizedDet: 1
+    },
+    {
+      name: '小尺度秩 1 矩阵 [[0.00001,0.00002],[0.00002,0.00004]]',
+      matrix: [[0.00001, 0.00002], [0.00002, 0.00004]],
+      expectedRank: 1,
+      expectedSingular: true,
+      expectedNearlySingular: false,
+      expectedDetApprox: 0,
+      expectedAreaApprox: 0,
+      expectedNormalizedDet: 0
+    },
+    {
+      name: '浮点除法舍入缩放秩 1 矩阵 [[0.00001,0.00003],[0.00002,0.00006]]',
+      matrix: [[0.00001, 0.00003], [0.00002, 0.00006]],
+      expectedRank: 1,
+      expectedSingular: true,
+      expectedNearlySingular: false,
+      expectedDetApprox: 0,
+      expectedAreaApprox: 0,
+      expectedNormalizedDet: 0
+    },
+    {
+      name: '放大秩 1 矩阵 [[2.5,5],[1,2]]',
+      matrix: [[2.5, 5], [1, 2]],
+      expectedRank: 1,
+      expectedSingular: true,
+      expectedNearlySingular: false,
+      expectedDetApprox: 0,
+      expectedAreaApprox: 0,
+      expectedNormalizedDet: 0
+    },
+    {
+      name: '零矩阵 [[0,0],[0,0]]',
+      matrix: [[0, 0], [0, 0]],
+      expectedRank: 0,
+      expectedSingular: true,
+      expectedNearlySingular: false,
+      expectedDetApprox: 0,
+      expectedAreaApprox: 0,
+      expectedNormalizedDet: 0
+    },
+    {
+      name: '数值接近奇异但可逆矩阵 [[1,0],[0,1e-10]]',
+      matrix: [[1, 0], [0, 1e-10]],
+      expectedRank: 2,
+      expectedSingular: false,
+      expectedNearlySingular: true,
+      expectedDetApprox: 1e-10,
+      expectedAreaApprox: 1e-10,
+      expectedNormalizedDet: 1e-10
+    }
+  ];
+
+  for (const c of boundaryCases) {
+    const model = createModel(makeMatrixScene({ matrix: c.matrix, vectors: [[1, 0], [0, 1]] }));
+    const sample = model.sample();
+    const obj = sample.objects[0];
+    assert.equal(obj.rank, c.expectedRank, `${c.name}: rank`);
+    assert.equal(obj.isSingular, c.expectedSingular, `${c.name}: isSingular`);
+    assert.equal(obj.isNearlySingular, c.expectedNearlySingular, `${c.name}: isNearlySingular`);
+    assert.ok(
+      Math.abs(obj.determinant - c.expectedDetApprox) <= Math.max(1e-15, Math.abs(c.expectedDetApprox) * 1e-12),
+      `${c.name}: determinant=${obj.determinant}`
+    );
+    assert.ok(
+      Math.abs(obj.areaScale - c.expectedAreaApprox) <= Math.max(1e-15, Math.abs(c.expectedAreaApprox) * 1e-12),
+      `${c.name}: areaScale=${obj.areaScale}`
+    );
+    assert.ok(
+      Math.abs(obj.normalizedDeterminant - c.expectedNormalizedDet) <= 1e-12,
+      `${c.name}: normalizedDeterminant=${obj.normalizedDeterminant}`
+    );
+
+    if (c.matrix[0][0] === 0.00001 && c.matrix[1][1] === 0.00001) {
+      const obs = summarizeObservations(sample);
+      const detEvidence = obs.evidence.find((e) => e.label.includes('行列式'));
+      assert.ok(detEvidence && detEvidence.value > 0, '小尺度可逆矩阵的观测依据不应将行列式舍入为 0');
+    }
+    model.dispose();
+  }
+});
+
 test('C05: 快照保存与恢复后继续推进与连续运行结果完全一致（单摆 10s+5s 与矩阵 0.8s+0.7s）', () => {
   // 1. 单摆 10s + 5s 验收
   const pModel = createModel(getPresetById('pendulum-length-compare').scene);

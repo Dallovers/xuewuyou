@@ -9,6 +9,15 @@ import { THEORETICAL_ASSUMPTIONS } from './pendulum.mjs';
 
 const RAD_TO_DEG = 180 / Math.PI;
 
+function formatScalarEvidence(value, digits = 6) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (value === 0) return 0;
+  if (Math.abs(value) < 1e-4) {
+    return normalizeZero(Number(value.toPrecision(digits)));
+  }
+  return roundNumber(value, digits);
+}
+
 function roundNumber(value, digits = 6) {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   const factor = 10 ** digits;
@@ -209,8 +218,11 @@ function summarizeMatrix(sample) {
       progress: item.progress,
       determinant: item.determinant,
       areaScale: item.areaScale,
+      normalizedDeterminant: item.normalizedDeterminant ?? null,
       rank: item.rank,
       isSingular: item.isSingular,
+      isNearlySingular: Boolean(item.isNearlySingular),
+      singularityStatus: item.singularityStatus || (item.isSingular ? 'singular' : 'invertible'),
       basis: item.basis,
       vectors: item.vectors
     });
@@ -223,13 +235,19 @@ function summarizeMatrix(sample) {
     });
     evidence.push({
       label: `${item.id} 行列式 det(M)`,
-      value: roundNumber(item.determinant, 6),
+      value: formatScalarEvidence(item.determinant, 6),
       unit: '',
       source: 'linear-algebra-exact'
     });
     evidence.push({
       label: `${item.id} 矩阵秩 rank(M)`,
       value: item.rank,
+      unit: '',
+      source: 'linear-algebra-exact'
+    });
+    evidence.push({
+      label: `${item.id} 可逆性`,
+      value: item.isSingular ? '奇异（不可逆）' : (item.isNearlySingular ? '可逆（数值接近奇异）' : '可逆'),
       unit: '',
       source: 'linear-algebra-exact'
     });
