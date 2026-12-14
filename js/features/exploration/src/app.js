@@ -173,6 +173,8 @@ async function rebuild({ notify = false, snapshot = null } = {}) {
         : series.map(item => ({ time: item.time, snapshot: null })))
         .filter(item => item.time <= simTime + 1e-6);
       charts.setCurrent(samples, currentRunConfig);
+      charts.renderResults(latestSample);
+      el.clock.textContent = `t = ${simTime.toFixed(1)} s`;
       updateTimeline();
     } catch (error) {
       toast(`快照恢复失败：${error.message}`);
@@ -573,7 +575,7 @@ async function doPlan() {
       el.aiOutput.innerHTML = '<p class="empty-hint">账号已切换，已丢弃旧会话的计划响应；当前场景保持不变。</p>';
       return;
     }
-    el.aiOutput.innerHTML = `<p style="color:#b91c4f">计划未应用：${escapeHtml(error.message)}（字段 ${escapeHtml(error.field || '配置')}）。当前场景保持不变，可手动编辑后重试。</p>`;
+    el.aiOutput.innerHTML = `<p style="color:#b91c4f">计划未应用：${escapeHtml(error.message)}（字段 ${escapeHtml(error.field || (error.detail && error.detail.field) || '配置')}）。当前场景保持不变，可手动编辑后重试。</p>`;
   } finally {
     aiBusy(false);
   }
