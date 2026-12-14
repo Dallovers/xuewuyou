@@ -111,9 +111,37 @@ export function createCharts({ canvas, resultBox } = {}) {
     drawSeries(current.samples, current.config, null, false, 1);
   }
 
-  /** 观测摘要：实测周期来自过零点，理论周期来自当前配置；均标明来源 */
+  function formatScalar(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+    if (value === 0) return '0';
+    const abs = Math.abs(value);
+    if (abs < 1e-3 || abs >= 1e5) return Number(value.toPrecision(4)).toString();
+    return value.toFixed(3);
+  }
+
+  function computeMatrixFallback(matrix) {
+    if (!Array.isArray(matrix) || matrix.length !== 2) return null;
+    const [[a, b], [c, d]] = matrix;
+    const det = a * d - b * c;
+    const maxAbs = Math.max(Math.abs(a), Math.abs(b), Math.abs(c), Math.abs(d));
+    if (maxAbs === 0) return { determinant: 0, areaScale: 0, rank: 0, isSingular: true, isNearlySingular: false };
+    const normDet = (a / maxAbs) * (d / maxAbs) - (b / maxAbs) * (c / maxAbs);
+    const isSingular = Math.abs(normDet) <= 1e-12;
+    const isNearlySingular = !isSingular && Math.abs(normDet) < 1e-9;
+    return { determinant: det, areaScale: Math.abs(det), rank: isSingular ? 1 : 2, isSingular, isNearlySingular };
+  }
+
+  /** 观测摘要：优先使用 C 模型的精确观测值，无采样时提供理论参考并标明来源 */
   function summarize(sample) {
-    const observations = { source: 'simulation', modelId, modelVersion: 1, objects: [], summary: [] };
+    const observations = {
+      source: 'simulation',
+      hasRun: Boolean(sample && typeof sample.time === 'number' && sample.time > 0),
+      modelId,
+      modelVersion: (sample && sample.modelVersion) || 1,
+      time: sample && typeof sample.time === 'number' ? sample.time : 0,
+      objects: [],
+      summary: []
+    };
     if (modelId === 'pendulum') {
       const crossings = new Map();
       current.samples.forEach((item) => {
@@ -122,7 +150,15 @@ export function createCharts({ canvas, resultBox } = {}) {
           crossings.get(object.id).push({ time: item.time, theta: object.theta, omega: object.omega });
         });
       });
-      crossings.forEach((points, id) => {
+      const sampleObjects = sample && Array.isArray(sample.objects) ? sample.objects : [];
+      const configObjects = current.config && Array.isArray(current.config.objects) ? current.config.objects : [];
+      const ids = [];
+      sampleObjects.forEach(item => { if (!ids.includes(item.id)) ids.push(item.id); });
+      configObjects.forEach(item => { if (!ids.includes(item.id)) ids.push(item.id); });
+      crossings.forEach((_, id) => { if (!ids.includes(id)) ids.push(id); });
+
+      ids.forEach((id) => {
+        const points = crossings.get(id) || [];
         const times = [];
         for (let i = 1; i < points.length; i += 1) {
           if (points[i - 1].theta <= 0 && points[i].theta > 0 && points[i].omega > 0) {
@@ -130,29 +166,68 @@ export function createCharts({ canvas, resultBox } = {}) {
             times.push(points[i - 1].time + ratio * (points[i].time - points[i - 1].time));
           }
         }
-        const measured = times.length >= 2
+        const sampleObj = sampleObjects.find(item => item.id === id) || null;
+        const measuredFromSeries = times.length >= 2
           ? (times[times.length - 1] - times[0]) / (times.length - 1)
           : null;
-        const object = current.config && current.config.objects.find(item => item.id === id);
+        const measured = sampleObj && typeof sampleObj.measuredPeriod === 'number' && Number.isFinite(sampleObj.measuredPeriod)
+          ? sampleObj.measuredPeriod
+          : measuredFromSeries;
+        const object = configObjects.find(item => item.id === id);
         const length = object ? object.params.length : 1;
+        const mass = object ? object.params.mass : 1;
+        const damping = object ? object.params.damping : 0;
+        const theta0 = object ? object.params.theta0 : 0;
         const gravity = current.config ? current.config.environment.gravity : 9.81;
-        const theory = 2 * Math.PI * Math.sqrt(length / gravity);
-        const energy = sample && sample.objects ? (sample.objects.find(item => item.id === id) || {}).energy : null;
+        const theory = sampleObj && typeof sampleObj.theoreticalPeriod === 'number' && Number.isFinite(sampleObj.theoreticalPeriod)
+          ? sampleObj.theoreticalPeriod
+          : 2 * Math.PI * Math.sqrt(length / gravity);
+        const energy = sampleObj ? sampleObj.energy : null;
+        const thetaDeg = sampleObj && typeof sampleObj.theta === 'number' ? radToDeg(sampleObj.theta) : null;
         observations.objects.push({
           id, measuredPeriod: measured, theoreticalPeriod: theory,
-          energy, length, gravity,
-          thetaDeg: sample && sample.objects ? radToDeg((sample.objects.find(item => item.id === id) || {}).theta || 0) : null
+          energy, length, mass, damping, theta0, gravity, thetaDeg,
+          periodSampleWindow: sampleObj ? (sampleObj.periodSampleWindow || null) : null
         });
         if (measured != null) observations.summary.push({ label: `${id} 实测周期`, value: Number(measured.toFixed(3)), unit: 's' });
         observations.summary.push({ label: `${id} 理论周期`, value: Number(theory.toFixed(3)), unit: 's' });
       });
     } else if (sample && sample.objects) {
       sample.objects.forEach((object) => {
-        observations.objects.push({ id: object.id, vectors: object.vectors, matrix: object.matrix });
+        const fallback = computeMatrixFallback(object.matrix);
+        const determinant = typeof object.determinant === 'number' ? object.determinant : (fallback ? fallback.determinant : null);
+        const areaScale = typeof object.areaScale === 'number' ? object.areaScale : (fallback ? fallback.areaScale : null);
+        const rank = typeof object.rank === 'number' ? object.rank : (fallback ? fallback.rank : null);
+        const isSingular = typeof object.isSingular === 'boolean' ? object.isSingular : (fallback ? fallback.isSingular : null);
+        const isNearlySingular = typeof object.isNearlySingular === 'boolean' ? object.isNearlySingular : (fallback ? fallback.isNearlySingular : false);
+        observations.objects.push({
+          id: object.id,
+          vectors: object.vectors,
+          matrix: object.matrix,
+          progress: object.progress,
+          determinant,
+          areaScale,
+          rank,
+          isSingular,
+          isNearlySingular
+        });
+        if (determinant != null) {
+          observations.summary.push({ label: `${object.id} 行列式`, value: formatScalar(determinant), unit: '' });
+        }
+        if (rank != null) {
+          observations.summary.push({ label: `${object.id} 秩`, value: rank, unit: '' });
+        }
+        if (isSingular != null) {
+          observations.summary.push({
+            label: `${object.id} 可逆性`,
+            value: isSingular ? '奇异（不可逆）' : (isNearlySingular ? '可逆（接近奇异）' : '可逆'),
+            unit: ''
+          });
+        }
         (object.vectors || []).forEach((vector, index) => {
           observations.summary.push({
             label: `${object.id} 向量${index + 1}结果`,
-            value: `(${vector.output[0].toFixed(2)}, ${vector.output[1].toFixed(2)})`,
+            value: `(${formatScalar(vector.output[0])}, ${formatScalar(vector.output[1])})`,
             unit: ''
           });
         });
@@ -169,14 +244,23 @@ export function createCharts({ canvas, resultBox } = {}) {
       return;
     }
     if (modelId === 'matrix2d') {
-      const rows = sample.objects.map((object) => `
+      const rows = sample.objects.map((object) => {
+        const fallback = computeMatrixFallback(object.matrix);
+        const determinant = typeof object.determinant === 'number' ? object.determinant : (fallback ? fallback.determinant : null);
+        const rank = typeof object.rank === 'number' ? object.rank : (fallback ? fallback.rank : null);
+        const isSingular = typeof object.isSingular === 'boolean' ? object.isSingular : (fallback ? fallback.isSingular : null);
+        const isNearlySingular = typeof object.isNearlySingular === 'boolean' ? object.isNearlySingular : (fallback ? fallback.isNearlySingular : false);
+        const invertText = isSingular == null ? '—' : (isSingular ? '奇异（不可逆）' : (isNearlySingular ? '可逆（数值接近奇异）' : '可逆'));
+        return `
         <div class="result-card">
           <h4>${object.id} · 变换进度 ${Math.round((object.progress || 0) * 100)}%</h4>
           <p class="mono">A = ${JSON.stringify(object.matrix)}</p>
+          <p class="mono">det(A) = ${formatScalar(determinant)} · 秩 ${rank != null ? rank : '—'} · ${invertText}</p>
           <table><thead><tr><th>输入向量</th><th>结果向量 A·v</th></tr></thead><tbody>
-          ${(object.vectors || []).map(vector => `<tr><td class="mono">(${vector.input.join(', ')})</td><td class="mono strong">(${vector.output.map(v => v.toFixed(3)).join(', ')})</td></tr>`).join('')}
+          ${(object.vectors || []).map(vector => `<tr><td class="mono">(${vector.input.join(', ')})</td><td class="mono strong">(${vector.output.map(formatScalar).join(', ')})</td></tr>`).join('')}
           </tbody></table>
-        </div>`).join('');
+        </div>`;
+      }).join('');
       resultBox.innerHTML = rows;
       return;
     }

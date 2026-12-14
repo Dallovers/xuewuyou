@@ -8,7 +8,7 @@ import {
 } from './contract.js';
 import { createStore, proposePosition } from './state.js';
 import { createModelHost } from './model-host.js';
-import { createServices, ApiError, UnavailableError } from './services.js';
+import { createServices, ApiError, UnavailableError, SessionChangedError, currentSessionKey } from './services.js';
 import { createView3D } from './view3d.js';
 import { createCharts } from './charts.js';
 
@@ -45,6 +45,8 @@ let recordSource = 'cloud';
 let lastSavePayload = null;
 let bootCount = 0;
 let rebuildToken = 0;
+let loadRequestSeq = 0;
+let listRequestSeq = 0;
 let dragTheta = null;
 let dragResume = false;
 let lastChartAt = 0;
@@ -548,10 +550,15 @@ async function doPlan() {
   const message = el.aiInput.value.trim();
   if (!message) { toast('请先输入操作指令'); return; }
   if (/撤销|回退|上一步/.test(message)) { doUndo(); return; }
+  const sessionAtStart = currentSessionKey();
   aiBusy(true);
   el.aiOutput.innerHTML = '<p class="busy">正在生成计划…</p>';
   try {
-    const result = await services.plan(message, scene);
+    const result = await services.plan(message, scene, { expectedSession: sessionAtStart });
+    if (disposed || currentSessionKey() !== sessionAtStart) {
+      el.aiOutput.innerHTML = '<p class="empty-hint">账号已切换，已丢弃旧会话的计划响应；当前场景保持不变。</p>';
+      return;
+    }
     if (result.plan && result.plan.kind === 'replace') {
       validateScene(result.plan.scene);
       store.replace(result.plan.scene, { source: 'ai' });
@@ -562,6 +569,10 @@ async function doPlan() {
     }
     renderAiResult(result, 'AI 计划');
   } catch (error) {
+    if (error instanceof SessionChangedError || currentSessionKey() !== sessionAtStart) {
+      el.aiOutput.innerHTML = '<p class="empty-hint">账号已切换，已丢弃旧会话的计划响应；当前场景保持不变。</p>';
+      return;
+    }
     el.aiOutput.innerHTML = `<p style="color:#b91c4f">计划未应用：${escapeHtml(error.message)}（字段 ${escapeHtml(error.field || '配置')}）。当前场景保持不变，可手动编辑后重试。</p>`;
   } finally {
     aiBusy(false);
@@ -570,13 +581,22 @@ async function doPlan() {
 
 async function doExplain() {
   const question = el.aiInput.value.trim() || '请解释本次实验结果';
+  const sessionAtStart = currentSessionKey();
   aiBusy(true);
   el.aiOutput.innerHTML = '<p class="busy">正在整理配置与观测证据…</p>';
   try {
     const observations = charts.summarize(latestSample);
-    const result = await services.explain(question, scene, observations);
+    const result = await services.explain(question, scene, observations, { expectedSession: sessionAtStart });
+    if (disposed || currentSessionKey() !== sessionAtStart) {
+      el.aiOutput.innerHTML = '<p class="empty-hint">账号已切换，已丢弃旧会话的解释结果。</p>';
+      return;
+    }
     renderAiResult(result, '结果解释');
   } catch (error) {
+    if (error instanceof SessionChangedError || currentSessionKey() !== sessionAtStart) {
+      el.aiOutput.innerHTML = '<p class="empty-hint">账号已切换，已丢弃旧会话的解释结果。</p>';
+      return;
+    }
     el.aiOutput.innerHTML = `<p style="color:#b91c4f">解释失败：${escapeHtml(error.message)}。手动编辑与运行仍可使用。</p>`;
   } finally {
     aiBusy(false);
@@ -648,14 +668,24 @@ function describeApiError(error) {
 
 async function refreshRecordRevision() {
   if (!currentRecordId || recordSource !== 'cloud') { toast('当前不是云端记录'); return; }
+  const sessionAtStart = currentSessionKey();
+  const targetRecordId = currentRecordId;
   try {
-    const result = await services.getRecord(currentRecordId);
+    const result = await services.getRecord(targetRecordId, { expectedSession: sessionAtStart });
+    if (disposed || currentSessionKey() !== sessionAtStart || currentRecordId !== targetRecordId) {
+      toast('账号已切换，已丢弃旧会话的版本同步结果');
+      return;
+    }
     if (!result.record) throw new Error('云端未找到该记录');
     currentRevision = result.record.revision;
     hideSaveNotice();
     setSaveStatus(`已同步云端修订 ${currentRevision}`);
     toast('已读取最新版本号，可重新保存');
   } catch (error) {
+    if (error instanceof SessionChangedError || currentSessionKey() !== sessionAtStart) {
+      toast('账号已切换，已丢弃旧会话的版本同步结果');
+      return;
+    }
     showSaveNotice(describeApiError(error), 'warn', [
       { label: '重试', action: refreshRecordRevision },
       { label: '保留草稿', action: hideSaveNotice }
@@ -691,6 +721,7 @@ function handleSaveError(error) {
 }
 
 async function doSave() {
+  const sessionAtStart = currentSessionKey();
   const payload = buildRecordPayload();
   lastSavePayload = payload;
   try {
@@ -704,8 +735,12 @@ async function doSave() {
         runtimeSnapshots: payload.runtimeSnapshots,
         observations: payload.observations,
         notes: payload.notes
-      })
-      : await services.saveRecord(payload);
+      }, { expectedSession: sessionAtStart })
+      : await services.saveRecord(payload, { expectedSession: sessionAtStart });
+    if (disposed || currentSessionKey() !== sessionAtStart) {
+      toast('账号已切换，已丢弃旧账号的保存响应；当前草稿保持不变');
+      return;
+    }
     currentRecordId = result.record.id || currentRecordId;
     currentRevision = result.record.revision != null ? result.record.revision : currentRevision;
     recordSource = 'cloud';
@@ -713,6 +748,10 @@ async function doSave() {
     setSaveStatus(`已保存 · 云端 · 修订 ${currentRevision} · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`);
     toast(`已保存到云端记录（${result.record.revision ? `修订 ${result.record.revision}` : '新建'}）`);
   } catch (error) {
+    if (error instanceof SessionChangedError || currentSessionKey() !== sessionAtStart) {
+      toast('账号已切换，已丢弃旧账号的保存响应；当前草稿保持不变');
+      return;
+    }
     handleSaveError(error);
   }
 }
@@ -732,13 +771,17 @@ function doSaveLocal() {
 }
 
 async function doOpenList() {
+  const seq = ++listRequestSeq;
+  const listSession = currentSessionKey();
   let cloud = [];
   let notice = '';
   try {
-    const result = await services.listScenes();
+    const result = await services.listScenes({ expectedSession: listSession });
+    if (disposed || seq !== listRequestSeq || currentSessionKey() !== listSession) return;
     cloud = result.scenes;
     notice = result.notice || '';
   } catch (error) {
+    if (error instanceof SessionChangedError || seq !== listRequestSeq || currentSessionKey() !== listSession) return;
     notice = describeApiError(error);
   }
   const local = services.listLocalRecords().map(item => ({ ...item, local: true }));
@@ -764,23 +807,39 @@ async function doOpenList() {
       const source = record.local ? '本机' : '云端';
       const revision = record.revision ? ` · 修订 ${record.revision}` : '';
       button.textContent = `${record.title || record.scene?.title || '未命名'} · ${source}${revision} · ${new Date(record.savedAt || Date.now()).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`;
-      button.addEventListener('click', () => loadRecord(record));
+      button.addEventListener('click', () => loadRecord(record, record.local ? {} : { expectedSession: listSession }));
       el.recordList.appendChild(button);
     });
   }
   el.recordList.hidden = false;
 }
 
-async function loadRecord(record) {
+async function loadRecord(record, options = {}) {
+  const requestSeq = ++loadRequestSeq;
+  const sessionAtStart = options.expectedSession || currentSessionKey();
+  if (!record.local && currentSessionKey() !== sessionAtStart) {
+    el.recordList.hidden = true;
+    toast('账号已切换，已忽略旧账号记录；请重新打开记录列表');
+    return;
+  }
   let detail = record;
   if (!record.scene) {
     try {
       if (record.local) detail = services.getLocalRecord(record.id);
-      else detail = (await services.getRecord(record.id)).record;
+      else detail = (await services.getRecord(record.id, { expectedSession: sessionAtStart })).record;
     } catch (error) {
+      if (error instanceof SessionChangedError || currentSessionKey() !== sessionAtStart) {
+        toast('账号已切换，已忽略旧账号的打开请求；当前草稿保持不变');
+        return;
+      }
       toast(describeApiError(error));
       return;
     }
+  }
+  if (disposed || requestSeq !== loadRequestSeq) return;
+  if (!record.local && currentSessionKey() !== sessionAtStart) {
+    toast('账号已切换，已忽略旧账号记录；当前草稿保持不变');
+    return;
   }
   if (!detail) { toast('记录不存在或不属于当前账号'); return; }
   store.replace(detail.scene, { source: 'record' });
@@ -795,6 +854,7 @@ async function loadRecord(record) {
     detail.runtimeSnapshot.runtimeSeries = detail.runtimeSeries || [];
     detail.runtimeSnapshot.runtimeSnapshots = detail.runtimeSnapshots || [];
     await rebuild({ notify: false, snapshot: detail.runtimeSnapshot });
+    if (disposed || requestSeq !== loadRequestSeq || (!record.local && currentSessionKey() !== sessionAtStart)) return;
   }
   setSaveStatus(`已打开 · ${recordSource === 'local' ? '本机' : '云端'} · 修订 ${detail.revision || 1}`);
   el.recordList.hidden = true;

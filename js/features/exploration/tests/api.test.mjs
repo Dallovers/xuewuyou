@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServices, ApiError, UnavailableError, resolveApiBase } from '../src/services.js';
+import { createServices, ApiError, UnavailableError, SessionChangedError, resolveApiBase, currentSessionKey } from '../src/services.js';
 import { resolveModelUrl } from '../src/model-host.js';
 import { createDefaultScene } from '../src/contract.js';
 
@@ -104,4 +104,97 @@ test('R3-MODEL-01 模型地址以页面为基准，构建包与源码一致', ()
   global.window.__XWY_MODEL_URL__ = 'https://site.example.com/custom/models/index.mjs';
   assert.equal(resolveModelUrl(), 'https://site.example.com/custom/models/index.mjs');
   delete global.window.__XWY_MODEL_URL__;
+});
+
+test('R2-SESSION-01 账号 A 发起打开记录后切换至账号 B，延迟响应到达时必须丢弃', async () => {
+  let activeToken = 'token-account-a';
+  setGlobals({ token: activeToken });
+  global.window.WG_API.getToken = () => activeToken;
+
+  let releaseA;
+  const responseGate = new Promise((resolve) => { releaseA = resolve; });
+  global.fetch = async (url, options) => {
+    await responseGate;
+    return jsonResponse({
+      ok: true,
+      record: {
+        id: 'rec-a',
+        revision: 3,
+        title: 'Account A Secret',
+        scene: createDefaultScene('pendulum', 'Account A Secret'),
+        notes: { question: '', prediction: '', conclusion: 'account-a-private' }
+      }
+    });
+  };
+
+  const services = createServices({ onStatus() {} });
+  const pendingA = services.getRecord('rec-a');
+  // 切换到账号 B
+  activeToken = 'token-account-b';
+  assert.notEqual(currentSessionKey(), 'https://api.example.com/api/exploration::token:token-account-a');
+  // 放行账号 A 的延迟响应
+  releaseA();
+
+  await assert.rejects(
+    () => pendingA,
+    (error) => error instanceof SessionChangedError && error.code === 'SESSION_CHANGED'
+  );
+  services.dispose();
+});
+
+test('R2-SESSION-02 请求进行中退出登录，旧账号延迟响应必须丢弃且不回退本机', async () => {
+  let activeToken = 'token-account-a';
+  setGlobals({ token: activeToken });
+  global.window.WG_API.getToken = () => activeToken;
+
+  let releaseA;
+  const gate = new Promise((resolve) => { releaseA = resolve; });
+  global.fetch = async () => {
+    await gate;
+    return jsonResponse({ ok: true, record: { id: 'rec-a', revision: 1, scene: createDefaultScene('pendulum') } });
+  };
+
+  const services = createServices({ onStatus() {} });
+  services.saveLocalRecord({ id: 'rec-a', scene: createDefaultScene('pendulum', 'Local Copy') });
+  const pending = services.getRecord('rec-a');
+  activeToken = '';
+  releaseA();
+
+  await assert.rejects(
+    () => pending,
+    (error) => error instanceof SessionChangedError && error.code === 'SESSION_CHANGED'
+  );
+  services.dispose();
+});
+
+test('R2-SESSION-03 账号切换后发起新请求会自动中止旧账号在途请求，且新账号请求正常成功', async () => {
+  let activeToken = 'token-account-a';
+  setGlobals({ token: activeToken });
+  global.window.WG_API.getToken = () => activeToken;
+
+  let abortedA = false;
+  global.fetch = async (url, options) => {
+    if (options.headers.Authorization === 'Bearer token-account-a') {
+      return new Promise((resolve, reject) => {
+        options.signal.addEventListener('abort', () => {
+          abortedA = true;
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        });
+      });
+    }
+    return jsonResponse({ ok: true, record: { id: 'rec-b', revision: 1, title: 'Account B Record', scene: createDefaultScene('pendulum', 'Account B Record') } });
+  };
+
+  const services = createServices({ onStatus() {} });
+  const pendingA = services.getRecord('rec-a');
+  activeToken = 'token-account-b';
+  const resultB = await services.getRecord('rec-b');
+
+  assert.equal(abortedA, true);
+  assert.equal(resultB.record.id, 'rec-b');
+  await assert.rejects(
+    () => pendingA,
+    (error) => error instanceof SessionChangedError && error.code === 'SESSION_CHANGED'
+  );
+  services.dispose();
 });

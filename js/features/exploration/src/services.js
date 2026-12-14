@@ -30,6 +30,15 @@ export class UnavailableError extends Error {
   }
 }
 
+export class SessionChangedError extends Error {
+  constructor(message = '账号会话已切换，已丢弃旧账号请求结果') {
+    super(message);
+    this.name = 'SessionChangedError';
+    this.code = 'SESSION_CHANGED';
+    this.staleSession = true;
+  }
+}
+
 function pageRoot() {
   const path = typeof location !== 'undefined' ? location.pathname : '/js/features/exploration/index.html';
   const marker = '/js/features/exploration/';
@@ -65,6 +74,13 @@ export function currentToken() {
   } catch (error) {
     return '';
   }
+}
+
+/** 当前会话标识：包含接口来源与登录 token，用于防止账号切换或退出后旧响应回写当前草稿 */
+export function currentSessionKey() {
+  const token = currentToken();
+  const base = resolveApiBase();
+  return `${base}::${token ? `token:${token}` : 'anonymous'}`;
 }
 
 function readLocalRecords() {
@@ -234,7 +250,7 @@ function previewExplain(question, scene, observations) {
 }
 
 export function createServices({ onStatus } = {}) {
-  const controllers = new Set();
+  const inflight = new Map();
   let apiAvailable = null;
 
   function report(mode, detail) {
@@ -248,27 +264,61 @@ export function createServices({ onStatus } = {}) {
     }
   }
 
+  function cancelStaleRequests(activeSession = currentSessionKey()) {
+    inflight.forEach((meta, controller) => {
+      if (meta.sessionKey !== activeSession) {
+        meta.cancelReason = 'SESSION_CHANGED';
+        controller.abort();
+      }
+    });
+  }
+
+  const onStorage = (event) => {
+    if (!event || !event.key || event.key === 'xwy_token') {
+      cancelStaleRequests(currentSessionKey());
+    }
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('storage', onStorage);
+  }
+
   async function request(path, options = {}) {
+    const { expectedSession, timeoutMs, ...fetchOptions } = options;
     const base = resolveApiBase();
     const url = `${base}${path}`;
     const token = currentToken();
+    const requestSession = currentSessionKey();
+    cancelStaleRequests(requestSession);
+    if (expectedSession != null && expectedSession !== requestSession) {
+      throw new SessionChangedError();
+    }
     const controller = new AbortController();
-    controllers.add(controller);
-    const timeout = setTimeout(() => controller.abort(), options.timeoutMs || (typeof window !== 'undefined' && window.__XWY_API_TIMEOUT__) || DEFAULT_TIMEOUT);
+    const meta = { sessionKey: requestSession, cancelReason: null };
+    inflight.set(controller, meta);
+    const timeout = setTimeout(() => {
+      if (!meta.cancelReason) meta.cancelReason = 'TIMEOUT';
+      controller.abort();
+    }, timeoutMs || (typeof window !== 'undefined' && window.__XWY_API_TIMEOUT__) || DEFAULT_TIMEOUT);
     let sameOrigin = true;
     try { sameOrigin = new URL(url).origin === location.origin; } catch (error) { /* 测试环境无 location */ }
 
     try {
-      const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+      const headers = { 'Content-Type': 'application/json', ...(fetchOptions.headers || {}) };
       if (token) headers.Authorization = `Bearer ${token}`;
       const response = await fetch(url, {
-        ...options,
+        ...fetchOptions,
         signal: controller.signal,
         credentials: sameOrigin ? 'same-origin' : 'omit',
         headers
       });
+      if (meta.cancelReason === 'SESSION_CHANGED' || currentSessionKey() !== requestSession) {
+        throw new SessionChangedError();
+      }
       let data = null;
       try { data = await response.json(); } catch (error) { /* 非 JSON 响应 */ }
+      if (meta.cancelReason === 'SESSION_CHANGED' || currentSessionKey() !== requestSession) {
+        throw new SessionChangedError();
+      }
       if (!response.ok) {
         throw new ApiError(response.status, data && data.code, (data && data.error) || `请求失败（HTTP ${response.status}）`, data);
       }
@@ -278,6 +328,12 @@ export function createServices({ onStatus } = {}) {
       markAvailable(true, '已连接后端接口');
       return data;
     } catch (error) {
+      if (error instanceof SessionChangedError) {
+        throw error;
+      }
+      if (meta.cancelReason === 'SESSION_CHANGED' || currentSessionKey() !== requestSession) {
+        throw new SessionChangedError();
+      }
       if (error instanceof ApiError) {
         apiAvailable = false;
         report('error', `${error.status} ${error.code || ''} ${error.message}`);
@@ -291,7 +347,7 @@ export function createServices({ onStatus } = {}) {
       throw new UnavailableError('NETWORK', '网络连接失败：请检查网络或后端服务', error);
     } finally {
       clearTimeout(timeout);
-      controllers.delete(controller);
+      inflight.delete(controller);
     }
   }
 
@@ -302,38 +358,56 @@ export function createServices({ onStatus } = {}) {
   return {
     apiBase: resolveApiBase,
     hasToken: () => !!currentToken(),
+    sessionKey: currentSessionKey,
+    cancelStaleRequests,
     mode: () => apiAvailable,
 
-    async plan(message, scene) {
+    async plan(message, scene, options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
       try {
-        const data = await request('/plan', { method: 'POST', body: JSON.stringify({ message, scene }) });
-        if (data && data.plan) return { ...data, source: 'api' };
+        const data = await request('/plan', { method: 'POST', body: JSON.stringify({ message, scene }), expectedSession: requestSession });
+        if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+        if (data && data.plan) return { ...data, source: 'api', sessionKey: requestSession };
         throw new ApiError(200, 'INVALID_PLAN', '后端未返回可执行计划');
       } catch (error) {
+        if (error instanceof SessionChangedError) throw error;
         if (error instanceof UnavailableError) {
+          if (currentSessionKey() !== requestSession) throw new SessionChangedError();
           return { ...previewPlan(message, scene), source: 'preview', notice: '后端不可用，已使用演示模式' };
         }
         throw error;
       }
     },
 
-    async explain(question, scene, observations) {
+    async explain(question, scene, observations, options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
       try {
-        const data = await request('/explain', { method: 'POST', body: JSON.stringify({ question, scene, observations }) });
-        if (data && typeof data.answer === 'string') return { ...data, source: 'api' };
+        const data = await request('/explain', { method: 'POST', body: JSON.stringify({ question, scene, observations }), expectedSession: requestSession });
+        if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+        if (data && typeof data.answer === 'string') return { ...data, source: 'api', sessionKey: requestSession };
         throw new ApiError(200, 'INVALID_ANSWER', '后端未返回解释内容');
       } catch (error) {
-        if (error instanceof UnavailableError) return { ...previewExplain(question, scene, observations), notice: '后端不可用，已使用演示模式' };
+        if (error instanceof SessionChangedError) throw error;
+        if (error instanceof UnavailableError) {
+          if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+          return { ...previewExplain(question, scene, observations), notice: '后端不可用，已使用演示模式' };
+        }
         throw error;
       }
     },
 
-    async listScenes() {
+    async listScenes(options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
       try {
-        const data = await request('/scenes');
-        return { source: 'api', scenes: Array.isArray(data.scenes) ? data.scenes : [] };
+        const data = await request('/scenes', { expectedSession: requestSession });
+        if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+        return { source: 'api', scenes: Array.isArray(data.scenes) ? data.scenes : [], sessionKey: requestSession };
       } catch (error) {
-        if (error instanceof UnavailableError) return { source: 'local', scenes: readLocalRecords(), notice: '后端不可用，显示本机记录' };
+        if (error instanceof SessionChangedError) throw error;
+        if (error instanceof UnavailableError) {
+          if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+          return { source: 'local', scenes: readLocalRecords(), notice: '后端不可用，显示本机记录', sessionKey: requestSession };
+        }
         throw error;
       }
     },
@@ -341,25 +415,35 @@ export function createServices({ onStatus } = {}) {
     listLocalRecords() { return readLocalRecords(); },
     getLocalRecord(id) { return readLocalRecords().find(item => item.id === id) || null; },
 
-    async saveRecord(record) {
-      const data = await request('/scenes', { method: 'POST', body: JSON.stringify(record) });
+    async saveRecord(record, options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
+      const data = await request('/scenes', { method: 'POST', body: JSON.stringify(record), expectedSession: requestSession });
+      if (currentSessionKey() !== requestSession) throw new SessionChangedError();
       if (!data.record) throw new ApiError(200, 'INVALID_RECORD', '保存成功但未返回记录');
-      return { source: 'api', record: data.record };
+      return { source: 'api', record: data.record, sessionKey: requestSession };
     },
 
-    async updateRecord(id, payload) {
-      const data = await request(`/scene?id=${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
+    async updateRecord(id, payload, options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
+      const data = await request(`/scene?id=${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload), expectedSession: requestSession });
+      if (currentSessionKey() !== requestSession) throw new SessionChangedError();
       if (!data.record) throw new ApiError(200, 'INVALID_RECORD', '更新成功但未返回记录');
-      return { source: 'api', record: data.record };
+      return { source: 'api', record: data.record, sessionKey: requestSession };
     },
 
-    async getRecord(id) {
+    async getRecord(id, options = {}) {
+      const requestSession = options.expectedSession || currentSessionKey();
       try {
-        const data = await request(`/scene?id=${encodeURIComponent(id)}`);
-        if (data.record) return { source: 'api', record: data.record };
+        const data = await request(`/scene?id=${encodeURIComponent(id)}`, { expectedSession: requestSession });
+        if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+        if (data.record) return { source: 'api', record: data.record, sessionKey: requestSession };
         throw new ApiError(200, 'INVALID_RECORD', '接口未返回记录');
       } catch (error) {
-        if (error instanceof UnavailableError) return { source: 'local', record: readLocalRecords().find(item => item.id === id) || null };
+        if (error instanceof SessionChangedError) throw error;
+        if (error instanceof UnavailableError) {
+          if (currentSessionKey() !== requestSession) throw new SessionChangedError();
+          return { source: 'local', record: readLocalRecords().find(item => item.id === id) || null, sessionKey: requestSession };
+        }
         throw error;
       }
     },
@@ -386,8 +470,14 @@ export function createServices({ onStatus } = {}) {
     },
 
     dispose() {
-      controllers.forEach(controller => controller.abort());
-      controllers.clear();
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('storage', onStorage);
+      }
+      inflight.forEach((meta, controller) => {
+        meta.cancelReason = 'DISPOSED';
+        controller.abort();
+      });
+      inflight.clear();
     }
   };
 }
