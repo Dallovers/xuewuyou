@@ -568,6 +568,7 @@ const community = require('./community')({route,authUser,sendJson,readBody,store
  * community:changed，同场只加 campus:* 与 duel:* 这几个事件名，两边互不覆盖。 */
 const campusLive = require('./campus/presence')({authUser,store,namespace:community.namespace});
 require('./questions')({ route, authUser, sendJson, readBody });
+const exploration = require('./exploration')({ route, authUser, sendJson, readBody, store, getAiConfig, providers: AI_PROVIDERS });
 
 /* 管理员后台最后挂载：它要用到 cleanPresence，也要保证 authUser 已带上封号判定 */
 const admin = require('./admin')({ route, authUser, sendJson, readBody, store, cleanPresence });
@@ -646,7 +647,8 @@ const server = http.createServer(async (req, res) => {
           let status=200, headers={}, body='';
           const reply={headersSent:false, writeHead(code,value){status=code;headers=value;this.headersSent=true;}, end(value){body=value;}};
           await store.run(() => r.handler(req,reply), {
-            readOnly:urlPath.startsWith('/api/ai/'), commit:()=>status<400
+            readOnly: urlPath.startsWith('/api/ai/') || urlPath === '/api/exploration/plan' || urlPath === '/api/exploration/explain',
+            commit: () => status < 400
           });
           res.writeHead(status,headers); res.end(body);
         }
@@ -691,4 +693,4 @@ if (require.main === module) start().then(() => {
 
 
 if (require.main === module) process.on('SIGTERM', async () => { server.close(); campusLive.close(); studyRooms.close(); await integrations.close(); await community.close(); await store.close(); process.exit(0); });
-module.exports = { server, integrations, community,studyRooms,campusLive, admin, start, routes };
+module.exports = { server, integrations, community,studyRooms,campusLive, admin, exploration, start, routes };
