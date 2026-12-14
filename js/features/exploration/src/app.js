@@ -155,6 +155,7 @@ async function rebuild({ notify = false, snapshot = null } = {}) {
   view3d.syncScene(scene);
   view3d.updateSample(latestSample);
   view3d.render();
+  el.clock.textContent = `t = ${simTime.toFixed(1)} s`;
   updateTimeline();
   updateRunButtons();
 

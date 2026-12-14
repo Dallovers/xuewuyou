@@ -145,6 +145,7 @@ th { color: var(--muted); font-weight: 600; }
 }
 .filebtn { display: inline-block; cursor: pointer; }
 .record-list { flex-basis: 100%; display: flex; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px dashed var(--line); }
+.record-list[hidden] { display: none; }
 .record-item { border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; background: var(--soft); font-size: 11px; cursor: pointer; }
 .record-item:hover { border-color: var(--cyan); }
 
