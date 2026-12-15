@@ -41,6 +41,10 @@ jobs:
           npm ci
           npm run check
           npm test
+      - name: Check exploration workspace and computation models
+        run: |
+          npm run check --prefix js/features/exploration
+          node --test js/features/exploration/models/test/models.test.mjs
       - name: Build deployable image
         run: docker build -t xuewuyou:verify .
       - name: Verify container frontend and Python engine

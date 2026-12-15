@@ -29,7 +29,9 @@ const FILES = {
   /* 管理员审计：每个集合都必须在这里登记，否则 read() 会 path.join(DATA_DIR, undefined) 抛错 */
   adminAudit: 'admin_audit.json',
   /* 公开的 AI 产出（讲题 / 出题 / 备考计划），有上限，见 integrations/index.js */
-  aiNotes: 'ai_notes.json'
+  aiNotes: 'ai_notes.json',
+  /* 自主探究工作区记录（按用户隔离），见 exploration/index.js */
+  exploration: 'exploration.json'
 };
 
 const cache = {};

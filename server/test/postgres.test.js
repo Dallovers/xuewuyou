@@ -151,3 +151,27 @@ test('PostgreSQL wardrobe serializes rewards and purchases and survives restart'
   const restored=(await req(a,'/api/skins/wallet')).wallet;assert.equal(restored.balance,0);assert.equal(restored.equipped,'kaykit-knight');assert.equal(restored.earned,80);
   assert.equal((await req(b,'/api/skins/wallet')).wallet.balance,0);
 });
+
+test('自主探究记录、分享、随堂检测与只读事务在 PostgreSQL 下持久化且跨账号隔离',{skip:!configured},async()=>{
+  const contract=require('../../shared/exploration-contract.cjs');
+  const id=require('node:crypto').randomUUID();
+  const scene=contract.createDefaultScene('pendulum','PG自主探究');
+  const created=await req(a,'/api/exploration/scenes','POST',{id,title:'PG自主探究',scene,notes:{question:'Q',prediction:'P',conclusion:'C'}});
+  assert.equal(created.status,200);assert.equal(created.record.revision,1);
+  assert.equal((await req(b,'/api/exploration/scene?id='+id)).status,404);
+  const updated=await req(a,'/api/exploration/scene?id='+id,'PUT',{revision:1,title:'PG自主探究v2',scene:{...scene,title:'PG自主探究v2'},notes:{question:'Q',prediction:'P',conclusion:'C2'}});
+  assert.equal(updated.status,200);assert.equal(updated.record.revision,2);
+  assert.equal((await req(a,'/api/exploration/scene?id='+id,'PUT',{revision:1,title:'旧版',scene})).status,409);
+  const share=await req(a,'/api/exploration/share','POST',{id});
+  assert.equal(share.status,200);
+  const quiz=await req(a,'/api/exploration/quiz/submit','POST',{quizId:'quiz-pendulum-1',answerIndex:0});
+  assert.equal(quiz.status,200);assert.equal(quiz.correct,true);
+  await stopServer();await startServer();
+  const afterRestart=await req(a,'/api/exploration/scene?id='+id);
+  assert.equal(afterRestart.status,200);assert.equal(afterRestart.record.revision,2);assert.equal(afterRestart.record.title,'PG自主探究v2');
+  const pubShare=await req(null,'/api/exploration/shared?token='+encodeURIComponent(share.shareToken));
+  assert.equal(pubShare.status,200);assert.equal(pubShare.readOnly,true);
+  assert.equal((await req(a,'/api/exploration/explain','POST',{question:'解释',scene})).status,503);
+  assert.equal((await req(a,'/api/exploration/scene?id='+id,'DELETE')).status,200);
+  assert.equal((await req(null,'/api/exploration/shared?token='+encodeURIComponent(share.shareToken))).status,404);
+});
