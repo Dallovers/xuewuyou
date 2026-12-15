@@ -82,11 +82,10 @@
           var badge = MODEL_LABELS[rec.modelId] || rec.modelId;
           var chip = makeLink(
             (rec.title || '未命名实验') + ' · ' + badge + ' · 修订 ' + (rec.revision || 1),
-            '',
+            'atelier-lab-recent-chip',
             '',
             href
           );
-          chip.style.cssText = 'display:inline-flex;align-items:center;padding:6px 11px;border-radius:10px;border:1px solid #dbe4f0;background:#f8fafc;color:#0f172a;font-size:12px;text-decoration:none;transition:border-color .15s;';
           chip.setAttribute('data-exploration-recent-id', rec.id);
           container.appendChild(chip);
         });
@@ -103,31 +102,29 @@
 
     var card = document.createElement('section');
     card.id = 'explorationHomeCard';
+    card.className = 'atelier-lab-card';
     card.setAttribute('aria-label', '自主探究实验室');
-    card.style.cssText = 'margin:16px 0;padding:16px 18px;border-radius:16px;border:1px solid rgba(148,163,184,0.28);background:linear-gradient(135deg,#ffffff 0%,#f8fbff 60%,#fff5f8 100%);box-shadow:0 6px 20px rgba(15,23,42,0.04);';
 
     var head = document.createElement('div');
-    head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;';
+    head.className = 'atelier-lab-head';
     var titleWrap = document.createElement('div');
-    titleWrap.innerHTML = '<strong style="font-size:15px;color:#0f172a;">自主探究实验室</strong> <span style="font-size:12px;color:#64748b;margin-left:6px;">3D PBR 物理与数理仿真 · AI 规划解释 · 双人协作</span>';
-    var enterBtn = makeLink('进入实验室 →', '', 'explorationCardEnter', target);
-    enterBtn.style.cssText = 'padding:6px 12px;border-radius:9px;background:#e5457a;color:#fff;font-size:12px;font-weight:600;text-decoration:none;';
+    titleWrap.innerHTML = '<span class="atelier-lab-eyebrow">Atelier Lab · 3D PBR 仿真工坊</span><h2 class="atelier-lab-title">自主探究实验室</h2><p class="atelier-lab-sub">5 类数理物理交互仿真 · 真实材质建模 · 双轮对照 AI 解释 · 双人实时协作</p>';
+    var enterBtn = makeLink('进入实验室 →', 'atelier-lab-cta', 'explorationCardEnter', target);
     head.appendChild(titleWrap);
     head.appendChild(enterBtn);
     card.appendChild(head);
 
     var quickRow = document.createElement('div');
-    quickRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;';
+    quickRow.className = 'atelier-lab-pills';
     Object.keys(MODEL_LABELS).forEach(function (mid) {
-      var btn = makeLink(MODEL_LABELS[mid], '', '', workspace + '?from=main&model=' + encodeURIComponent(mid));
-      btn.style.cssText = 'padding:5px 11px;border-radius:999px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:12px;text-decoration:none;';
+      var btn = makeLink(MODEL_LABELS[mid], 'atelier-lab-pill', '', workspace + '?from=main&model=' + encodeURIComponent(mid));
       quickRow.appendChild(btn);
     });
     card.appendChild(quickRow);
 
     var recentWrap = document.createElement('div');
     recentWrap.id = 'explorationRecentList';
-    recentWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:8px;border-top:1px dashed #e2e8f0;';
+    recentWrap.className = 'atelier-lab-recent';
     card.appendChild(recentWrap);
 
     if (anchor.id === 'campusHomeShortcuts') {
@@ -166,12 +163,12 @@
     if (nav && !document.getElementById('exploration-campus-entry')) {
       var link = makeLink('自主探究', 'exploration-entry', 'exploration-campus-entry');
       link.setAttribute('aria-label', '进入自主探究实验室');
-      link.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:9px;background:#e5457a;color:#fff;text-decoration:none;font-weight:600;';
+      link.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;background:linear-gradient(135deg,#f3e6c4,#e4d2a2);border:1px solid rgba(255,248,224,.55);color:#163326;text-decoration:none;font-weight:650;box-shadow:0 4px 12px rgba(8,22,16,.28);';
       nav.insertBefore(link, nav.lastElementChild || null);
     }
     if (!document.getElementById('exploration-campus-entry')) {
       var fallback = makeLink('进入自主探究实验室', '', 'exploration-campus-entry');
-      fallback.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9999;padding:10px 16px;border-radius:12px;background:#e5457a;color:#fff;font:600 14px system-ui,sans-serif;text-decoration:none;box-shadow:0 8px 24px rgba(229,69,122,.32);';
+      fallback.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9999;padding:10px 16px;border-radius:12px;background:#1e3f31;border:1px solid #d8c393;color:#f4ead0;font:600 14px system-ui,sans-serif;text-decoration:none;box-shadow:0 10px 26px rgba(14,32,24,.34);';
       document.body.appendChild(fallback);
     }
   }

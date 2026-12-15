@@ -9,10 +9,10 @@
  */
 import * as THREE from 'three';
 
-const SELECT_COLOR = 0xe5457a;
-const VECTOR_COLOR = 0x0d9488;
-const RESULT_COLOR = 0xe11d63;
-const BOB_PALETTE = [0xd4a437, 0x2563eb, 0x0d9488, 0xd97706];
+const SELECT_COLOR = 0xb5893d;
+const VECTOR_COLOR = 0x1e3f31;
+const RESULT_COLOR = 0xb5443c;
+const BOB_PALETTE = [0xc99636, 0x245642, 0x2b6a72, 0xa84b3e];
 
 function assetUrl(relative) {
   if (typeof document !== 'undefined' && document.baseURI) {
@@ -177,15 +177,15 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     return { syncScene() {}, updateSample() {}, setSelected() {}, resize() {}, render() {}, dispose() {}, available: false };
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setClearColor(0xeef3f9, 1);
+  renderer.setClearColor(0xf3eee4, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0xeef3f9, 18, 34);
+  scene.fog = new THREE.Fog(0xf3eee4, 19, 36);
 
   const envRT = createStudioEnvironment(renderer);
   scene.environment = envRT.texture;
@@ -343,7 +343,7 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     const castIronMat = new THREE.MeshStandardMaterial({ color: 0x263140, roughness: 0.55, metalness: 0.62 });
     const chromeMat = new THREE.MeshStandardMaterial({ map: metalMap, color: 0xe2e8f0, roughness: 0.22, metalness: 0.88 });
     const brassMat = new THREE.MeshPhysicalMaterial({ color: 0xc89b3c, roughness: 0.24, metalness: 0.88, clearcoat: 0.5 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: 0xd9386a, roughness: 0.35, metalness: 0.45 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0xb5893d, roughness: 0.32, metalness: 0.72 });
     const bobColor = BOB_PALETTE[index % BOB_PALETTE.length];
     const bobMat = new THREE.MeshPhysicalMaterial({
       color: bobColor,
@@ -680,8 +680,8 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     const dx = ((xMax - xMin) / gridN) * scale;
     const dy = ((yMax - yMin) / gridN) * scale;
     const colGeo = new THREE.BoxGeometry(Math.max(0.03, dx * 0.88), 1, Math.max(0.03, dy * 0.88));
-    const posMat = new THREE.MeshPhysicalMaterial({ color: 0x0ea5e9, roughness: 0.25, metalness: 0.15, transparent: true, opacity: 0.62 });
-    const negMat = new THREE.MeshPhysicalMaterial({ color: 0xf43f5e, roughness: 0.25, metalness: 0.15, transparent: true, opacity: 0.62 });
+    const posMat = new THREE.MeshPhysicalMaterial({ color: 0x2a6a6f, roughness: 0.24, metalness: 0.16, transparent: true, opacity: 0.64 });
+    const negMat = new THREE.MeshPhysicalMaterial({ color: 0xb5443c, roughness: 0.24, metalness: 0.16, transparent: true, opacity: 0.64 });
     const prisms = [];
     for (let i = 0; i < gridN; i += 1) {
       const cx = xMin + (i + 0.5) * ((xMax - xMin) / gridN);
@@ -724,7 +724,7 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     const bars = [];
     const barW = Math.max(0.24, spacing * 0.64);
     for (let i = 0; i < count; i += 1) {
-      const mat = new THREE.MeshPhysicalMaterial({ color: 0x3b82f6, roughness: 0.22, metalness: 0.45, clearcoat: 0.7 });
+      const mat = new THREE.MeshPhysicalMaterial({ color: 0x3a6c70, roughness: 0.22, metalness: 0.48, clearcoat: 0.72 });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(barW, 1, 0.42), mat);
       mesh.position.set(startX + i * spacing, 0.64, 0);
       mesh.castShadow = true;
@@ -836,11 +836,11 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
           b.mesh.scale.y = h;
           const lift = swapping.has(idx) ? 0.18 : (comparing.has(idx) ? 0.08 : 0);
           b.mesh.position.y = 0.14 + h / 2 + lift;
-          let color = 0x3b82f6;
-          if (swapping.has(idx)) color = 0xe11d63;
-          else if (comparing.has(idx)) color = 0xf59e0b;
-          else if (idx === item.pivotIndex) color = 0x8b5cf6;
-          else if (sorted.has(idx)) color = 0x0d9488;
+          let color = 0x3a6c70;
+          if (swapping.has(idx)) color = 0xb5443c;
+          else if (comparing.has(idx)) color = 0xc99636;
+          else if (idx === item.pivotIndex) color = 0x6e527c;
+          else if (sorted.has(idx)) color = 0x1e3f31;
           b.mesh.material.color.setHex(color);
           b.badge.position.y = 0.14 + h + lift + 0.3;
           if (b.lastVal !== val) {
