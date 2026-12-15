@@ -1,8 +1,8 @@
-#skin-shop{color:#f3e2b2;border-color:rgba(218,196,144,.42);background:rgba(49,64,45,.86)}
-#skin-shop-dialog{width:min(1080px,calc(100vw - 24px));max-width:none;max-height:90dvh;padding:28px;color:#f2f6f0;background:linear-gradient(145deg,#203b31,#142820);border:1px solid rgba(218,196,144,.32);border-radius:20px;overflow:auto;box-shadow:0 28px 80px rgba(6,18,13,.62)}
-#skin-shop-dialog::backdrop{background:rgba(8,22,16,.72);backdrop-filter:blur(8px)}
-.skin-head{display:flex;justify-content:space-between;align-items:center;gap:16px}.skin-head h2{font-family:'CampusSerif','Noto Serif SC',serif;font-size:25px;color:#faf4e2;margin:8px 0 20px}
-.skin-balance{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px;background:rgba(12,28,22,.82);border:1px solid rgba(218,196,144,.22);border-radius:12px}.skin-balance strong{font-family:'CampusNumbers',monospace;color:#ebd69d}
+#skin-shop{color:#ffffff;border-color:#313131;background:#1f1f1f}
+#skin-shop-dialog{width:min(1080px,calc(100vw - 24px));max-width:none;max-height:90dvh;padding:24px;color:#ffffff;background:#181818;border:1px solid #313131;border-radius:16px;overflow:auto;box-shadow:0 32px 80px rgba(0,0,0,.75)}
+#skin-shop-dialog::backdrop{background:rgba(0,0,0,.75);backdrop-filter:blur(12px)}
+.skin-head{display:flex;justify-content:space-between;align-items:center;gap:16px}.skin-head h2{font-size:24px;line-height:32px;font-weight:600;color:#ffffff;margin:8px 0 16px}
+.skin-balance{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px;background:#1f1f1f;border:1px solid #313131;border-radius:12px}.skin-balance strong{font-family:'Geist Mono',monospace;color:#4bb586}
 .skin-rules,.skin-message{font-size:13px;line-height:1.7;color:#c2d0c7}.skin-layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:24px}
 .skin-preview{min-width:0;background:#182d28;border:1px solid #9db4a930;border-radius:14px;padding:16px}.skin-preview canvas{display:block;width:100%;height:300px;touch-action:none;border-radius:10px}
 .skin-preview h3{margin:14px 0}.skin-preview p{font-size:12px;line-height:1.6;color:#bdd0c5;overflow-wrap:anywhere}.skin-preview [data-equip]{width:100%;margin-top:12px;background:#b6c79c;color:#12251c;font-weight:700}

@@ -163,12 +163,12 @@
     if (nav && !document.getElementById('exploration-campus-entry')) {
       var link = makeLink('自主探究', 'exploration-entry', 'exploration-campus-entry');
       link.setAttribute('aria-label', '进入自主探究实验室');
-      link.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;background:linear-gradient(135deg,#f3e6c4,#e4d2a2);border:1px solid rgba(255,248,224,.55);color:#163326;text-decoration:none;font-weight:650;box-shadow:0 4px 12px rgba(8,22,16,.28);';
+      link.style.cssText = 'display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:#ffffff;border:1px solid #ffffff;color:#000000;text-decoration:none;font-weight:600;font-size:14px;line-height:20px;';
       nav.insertBefore(link, nav.lastElementChild || null);
     }
     if (!document.getElementById('exploration-campus-entry')) {
       var fallback = makeLink('进入自主探究实验室', '', 'exploration-campus-entry');
-      fallback.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:9999;padding:10px 16px;border-radius:12px;background:#1e3f31;border:1px solid #d8c393;color:#f4ead0;font:600 14px system-ui,sans-serif;text-decoration:none;box-shadow:0 10px 26px rgba(14,32,24,.34);';
+      fallback.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:90;padding:8px 16px;border-radius:8px;background:#ffffff;border:1px solid #ffffff;color:#000000;font:600 14px/20px Manrope,sans-serif;text-decoration:none;';
       document.body.appendChild(fallback);
     }
   }
