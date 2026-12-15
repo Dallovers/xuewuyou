@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>学无忧 · 自主探究实验室</title>
-<meta name="theme-color" content="#000000">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23181818' stroke='%23313131' stroke-width='1.5'/%3E%3Ctext x='16' y='22' font-size='16' font-weight='600' font-family='sans-serif' text-anchor='middle' fill='%234bb586'%3E%E5%AD%A6%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#f3f3ed">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23234333'/%3E%3Ctext x='16' y='22' font-size='16' font-weight='600' font-family='sans-serif' text-anchor='middle' fill='%23eee6d0'%3E%E5%AD%A6%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap">
@@ -21,137 +21,157 @@
 <body>
 <div class="xwy-shell" id="appRoot">
 
+  <!-- 极简悬浮工作室顶栏：文档标题内联化 + 模型切换 + 主操作收口 -->
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h6a4 4 0 0 1 3 1.4A4 4 0 0 1 15 4h6v15h-6a4 4 0 0 0-3 1.4A4 4 0 0 0 9 19H3zM12 5.4v15M6 8h3M15 8h3M6 12h3M15 12h3"/></svg></span>
-      <div><strong>学无忧</strong><small>自主探究实验室</small></div>
+      <button type="button" id="btnBack" class="icon-btn" title="返回主站" aria-label="返回">←</button>
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h6a4 4 0 0 1 3 1.4A4 4 0 0 1 15 4h6v15h-6a4 4 0 0 0-3 1.4A4 4 0 0 0 9 19H3zM12 5.4v15M6 8h3M15 8h3M6 12h3M15 12h3"/></svg></span>
+      <input type="text" id="sceneTitle" class="title-inline" maxlength="80" aria-label="场景标题" placeholder="未命名探究实验">
     </div>
+
     <nav class="model-tabs" aria-label="模型切换">
-      <button type="button" data-model="pendulum" class="active">单摆探究</button>
-      <button type="button" data-model="matrix2d">矩阵变换</button>
+      <button type="button" data-model="pendulum" class="active">单摆</button>
+      <button type="button" data-model="matrix2d">矩阵</button>
       <button type="button" data-model="spring-cart">弹簧振子</button>
       <button type="button" data-model="surface-integral">二重积分</button>
       <button type="button" data-model="sorting">排序算法</button>
     </nav>
-    <div class="status-cluster">
-      <span class="badge" id="modelStatus">模型：检测中</span>
-      <span class="badge" id="apiStatus">接口：检测中</span>
-      <span class="badge" id="collabBadge" hidden>协作：未连接</span>
-      <span class="badge" id="saveStatus">未保存</span>
-    </div>
+
     <div class="top-actions">
-      <button type="button" id="btnLesson" class="soft">教学与检测</button>
-      <button type="button" id="btnCollab" class="soft">双人协作</button>
-      <button type="button" id="btnBack" class="ghost">返回</button>
+      <button type="button" id="btnLesson" class="ghost">教学检测</button>
+      <button type="button" id="btnCollab" class="ghost">双人协作</button>
       <button type="button" id="btnHelp" class="ghost">说明</button>
+      <button type="button" id="btnSave" class="primary">保存记录</button>
     </div>
   </header>
 
   <div id="shareBanner" class="share-banner" role="status" hidden></div>
 
+  <!-- 2 栏建筑级工作室网格：左侧巨幅 3D 舞台 + 遥测面板 + 案例库 | 右侧紧凑 Pro 检查器 -->
   <div class="workspace">
-    <aside class="panel panel-left" aria-label="器材与案例">
-      <section class="panel-section">
-        <h3>标准实验案例</h3>
-        <div id="presetList" class="preset-list"></div>
+
+    <main class="studio-main">
+      <!-- 一体化三维舞台与播放时间轴坞 -->
+      <section class="stage-card" aria-label="三维实验舞台">
+        <div class="stage-wrap">
+          <canvas id="stage3d" aria-label="三维实验区域"></canvas>
+          <div class="stage-hint" id="stageHint">点击选中 · 拖摆球调初始角 · 拖空白处环绕视角 · 滚轮缩放 · 双击复位</div>
+          <div class="toast" id="toast" role="status" hidden></div>
+        </div>
+
+        <div class="playback-dock" role="toolbar" aria-label="运行控制与时间轴">
+          <div class="playback-controls">
+            <button type="button" id="btnRun" class="primary">▶ 开始</button>
+            <button type="button" id="btnPause" class="soft">⏸ 暂停</button>
+            <button type="button" id="btnReset" class="ghost" title="重置">↺</button>
+            <label class="inline-label">
+              <select id="speed" aria-label="播放速度">
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+              </select>
+            </label>
+            <span class="clock" id="clock">t = 0.0 s</span>
+          </div>
+
+          <div class="playback-scrubber">
+            <label for="timeline" class="sr-only">时间轴回放</label>
+            <input type="range" id="timeline" min="0" max="0" value="0" aria-label="时间轴回放">
+            <span id="timelineInfo" class="timeline-info">0 / 0 帧</span>
+          </div>
+
+          <button type="button" id="btnUndo" class="ghost" title="撤销上一步 (Ctrl+Z)">↶ 撤销</button>
+        </div>
       </section>
-      <section class="panel-section">
-        <h3>场景组件 <span class="count" id="objectCount"></span></h3>
-        <div id="objectList" class="object-list"></div>
-        <div class="row"><button type="button" id="btnAddObject" class="soft">＋ 添加组件</button></div>
-      </section>
-      <section class="panel-section">
-        <h3>场景标题</h3>
-        <input type="text" id="sceneTitle" maxlength="80" aria-label="场景标题">
-        <p class="field-note">1–80 字符，标题会随记录保存。</p>
-      </section>
-    </aside>
 
-    <main class="center">
-      <div class="stage-wrap">
-        <canvas id="stage3d" aria-label="三维实验区域"></canvas>
-        <div class="stage-hint" id="stageHint">点击选中 · 拖摆球调初始角 · 拖空白处环绕视角 · 滚轮缩放 · 双击复位</div>
-        <div class="toast" id="toast" role="status" hidden></div>
-      </div>
-
-      <div class="toolbar" role="toolbar" aria-label="运行控制">
-        <button type="button" id="btnRun" class="primary">▶ 开始</button>
-        <button type="button" id="btnPause" class="soft">⏸ 暂停</button>
-        <button type="button" id="btnReset" class="soft">↺ 重置</button>
-        <label class="inline-label">速度
-          <select id="speed" aria-label="播放速度">
-            <option value="0.5">0.5×</option>
-            <option value="1" selected>1×</option>
-            <option value="2">2×</option>
-            <option value="4">4×</option>
-          </select>
-        </label>
-        <span class="clock" id="clock">t = 0.0 s</span>
-        <span class="toolbar-spacer"></span>
-        <button type="button" id="btnUndo" class="soft" title="Ctrl+Z">↶ 撤销上一步</button>
-      </div>
-
-      <div class="timeline">
-        <label for="timeline">时间轴回放</label>
-        <input type="range" id="timeline" min="0" max="0" value="0">
-        <span id="timelineInfo">0 / 0 帧</span>
-        <small>每 0.1 秒记录真实样本与快照，最多 30 秒；拖动可恢复历史状态并继续运行。</small>
-      </div>
-
-      <div class="lower">
+      <!-- 双列等高数据遥测区 -->
+      <section class="lower" aria-label="曲线与观测结果">
         <div class="chart-box">
           <div class="box-head">
             <h3 id="chartTitle">角度曲线</h3>
             <button type="button" id="btnCompare" class="linklike">与上一轮对照</button>
           </div>
           <canvas id="chart" aria-label="实验曲线与步骤图"></canvas>
-          <div id="chartLegend" class="chart-legend">实线为本轮，虚线为上一轮对照；修改参数自动保留上一轮用于 AI 与曲线对比。</div>
+          <div id="chartLegend" class="chart-legend">实线为本轮，虚线为上一轮对照；修改参数自动保留上一轮。</div>
         </div>
         <div class="result-box">
           <div class="box-head"><h3>结果与观测</h3></div>
           <div id="resultBox"><p class="empty-hint">运行后显示结果</p></div>
         </div>
-      </div>
+      </section>
+
+      <!-- 标准实验案例画廊（4 列清爽网格，彻底告别左侧竖长盒子墙） -->
+      <section class="preset-gallery" aria-label="标准实验案例">
+        <div class="box-head">
+          <h3>标准实验案例 <span class="sub-tag">14 套官方验证预设 · 点击一键载入</span></h3>
+        </div>
+        <div id="presetList" class="preset-list"></div>
+      </section>
+
+      <!-- 探究记录（横向 3 列紧凑笔记区，直观不拉长检查器） -->
+      <section class="notes-card" aria-label="探究记录">
+        <div class="box-head">
+          <h3>探究记录与反思</h3>
+          <button type="button" id="btnAutoNote" class="linklike">引用本轮配置与观测</button>
+        </div>
+        <div class="notes-grid">
+          <label class="stack-label">研究问题<textarea id="noteQuestion" rows="2" placeholder="我想研究什么？"></textarea></label>
+          <label class="stack-label">实验预测<textarea id="notePrediction" rows="2" placeholder="我的预测是……"></textarea></label>
+          <label class="stack-label">实验结论<textarea id="noteConclusion" rows="2" placeholder="观察结果后我的结论是……"></textarea></label>
+        </div>
+      </section>
     </main>
 
-    <aside class="panel panel-right" aria-label="参数与AI">
-      <section class="panel-section">
-        <h3>选中对象参数 <span class="count" id="selectedId">未选中</span></h3>
-        <div id="paramEditor"><p class="empty-hint">点击左侧组件或三维物体后编辑参数。</p></div>
+    <!-- 右侧 Pro 级检查器：组件 + 紧致内联参数 + 环境 + AI 助手 -->
+    <aside class="inspector" aria-label="组件、参数与 AI 助手">
+      <section class="inspector-section">
+        <div class="sec-head">
+          <h3>场景组件 <span class="count" id="objectCount"></span></h3>
+          <button type="button" id="btnAddObject" class="linklike">＋ 添加</button>
+        </div>
+        <div id="objectList" class="object-list"></div>
       </section>
-      <section class="panel-section">
-        <h3>环境参数</h3>
-        <div id="envEditor"></div>
+
+      <section class="inspector-section">
+        <div class="sec-head">
+          <h3>参数调节</h3>
+          <span class="count" id="selectedId">未选中</span>
+        </div>
+        <div id="paramEditor"><p class="empty-hint">点击组件或三维物体后编辑参数。</p></div>
+        <div id="envEditor" class="env-block"></div>
       </section>
-      <section class="panel-section">
-        <h3>AI 规划与解释</h3>
+
+      <section class="inspector-section">
+        <div class="sec-head"><h3>AI 规划与双轮解释</h3></div>
         <div id="aiQuickChips" class="quick-chips"></div>
-        <textarea id="aiInput" rows="3" placeholder="例如：创建两个摆长分别为 1 米和 2 米的单摆，初始角都是 10 度"></textarea>
+        <textarea id="aiInput" rows="2" placeholder="用自然语言调参，或让 AI 对照解释两轮实测数据…"></textarea>
         <div class="row">
           <button type="button" id="btnPlan" class="primary">生成并应用</button>
           <button type="button" id="btnExplain" class="soft">解释结果</button>
         </div>
         <div id="aiOutput" class="ai-output"><p class="empty-hint">支持自然语言调参与基于实测数据的双轮对照解释。</p></div>
       </section>
-      <section class="panel-section">
-        <h3>探究记录</h3>
-        <label class="stack-label">问题<textarea id="noteQuestion" rows="2" placeholder="我想研究什么？"></textarea></label>
-        <label class="stack-label">预测<textarea id="notePrediction" rows="2" placeholder="我的预测是……"></textarea></label>
-        <label class="stack-label">结论<textarea id="noteConclusion" rows="2" placeholder="观察结果后我的结论是……"></textarea></label>
-        <button type="button" id="btnAutoNote" class="soft">引用本轮配置与观测</button>
-      </section>
     </aside>
   </div>
 
+  <!-- 轻量化单行状态与文件工具底栏 -->
   <footer class="actionbar">
-    <button type="button" id="btnSave" class="primary">保存记录</button>
-    <button type="button" id="btnSaveLocal" class="soft">保存到本机</button>
-    <button type="button" id="btnOpen" class="soft">打开记录</button>
-    <button type="button" id="btnShare" class="soft">分享只读链接</button>
-    <button type="button" id="btnCopy" class="soft">复制实验</button>
-    <button type="button" id="btnExportReport" class="soft">导出报告 MD</button>
-    <button type="button" id="btnExport" class="soft">导出 JSON</button>
-    <label class="filebtn soft">导入 JSON<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+    <div class="status-cluster">
+      <span class="badge" id="modelStatus">模型：检测中</span>
+      <span class="badge" id="apiStatus">接口：检测中</span>
+      <span class="badge" id="collabBadge" hidden>协作：未连接</span>
+      <span class="badge" id="saveStatus">未保存</span>
+    </div>
+    <div class="file-actions">
+      <button type="button" id="btnOpen" class="ghost">打开记录</button>
+      <button type="button" id="btnShare" class="ghost">分享只读链接</button>
+      <button type="button" id="btnCopy" class="ghost">复制实验</button>
+      <button type="button" id="btnExportReport" class="ghost">导出报告 MD</button>
+      <button type="button" id="btnSaveLocal" class="ghost">本机备份</button>
+      <button type="button" id="btnExport" class="ghost">导出 JSON</button>
+      <label class="filebtn ghost">导入 JSON<input type="file" id="importFile" accept="application/json,.json" hidden></label>
+    </div>
     <div id="saveNotice" class="save-notice" role="status" hidden></div>
     <div id="recordList" class="record-list" hidden></div>
   </footer>
@@ -191,13 +211,13 @@
     <button type="button" class="modal-close" id="btnCloseHelp" aria-label="关闭">×</button>
     <h2>自主探究实验室使用说明</h2>
     <ol>
-      <li>顶部可在 5 类数理实验间切换：单摆探究、二维矩阵变换、弹簧振子、二重积分与排序算法可视化。</li>
-      <li>从左侧载入标准案例，点击顶栏“教学与检测”查看研究问题、公式条件并完成随堂检测（自动同步错题本与学习币）。</li>
-      <li>点击三维装置选中，拖动单摆球可调初始角，拖动空白处可 360° 环绕观察金属/木台面质感，双击复位视角。</li>
-      <li>修改参数会自动保留上一轮对照，点击“解释结果”可把两轮参数与实测数据一并交给 AI 分析。</li>
-      <li>支持云端保存/更新/删除、生成只读分享链接、导出结构化 Markdown 实验报告以及“双人协作”实时联动实验。</li>
+      <li>顶部可在 5 类数理实验间切换：单摆、二维矩阵变换、弹簧振子、二重积分与排序算法可视化。</li>
+      <li>点击三维装置选中，拖动单摆球可调初始角，拖动空白处可 360° 环绕观察金属/橡木台面质感，双击复位视角。</li>
+      <li>在右侧检查器微调参数、用自然语言规划实验，或点击顶栏「教学检测」完成随堂检测（自动同步主站错题本与学习币）。</li>
+      <li>修改参数自动保留上一轮对照，点击「解释结果」可把两轮参数与实测数据一并交给 AI 分析。</li>
+      <li>支持云端保存/删除、只读分享链接、导出结构化 Markdown 实验报告与「双人协作」实时联动实验。</li>
     </ol>
-    <p class="modal-note">模型来源与后端接口状态显示在顶栏，所有计算与快照均在本地精确求解并按统一协议持久化。</p>
+    <p class="modal-note">模型来源与后端接口状态显示在底栏，所有计算与快照均在本地精确求解并按统一协议持久化。</p>
   </div>
 </div>
 
@@ -224,18 +244,12 @@
     lastError = new Error(source + ' 未完成初始化');
   }
   if (!booted) {
-    window.__XWY_BOOT_ERROR__ = lastError || new Error('工作区启动失败');
+    console.error('[exploration] 所有启动入口均失败', lastError);
     const panel = document.createElement('div');
     panel.className = 'boot-error';
-    const title = document.createElement('h2');
-    title.textContent = '工作区启动失败';
-    const detail = document.createElement('p');
-    detail.textContent = String(window.__XWY_BOOT_ERROR__.message || window.__XWY_BOOT_ERROR__);
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.textContent = '重新加载';
-    retry.addEventListener('click', () => location.reload());
-    panel.append(title, detail, retry);
+    panel.innerHTML = '<h2>自主探究工作区启动失败</h2><p></p><button type="button">返回上一页</button>';
+    panel.querySelector('p').textContent = (lastError && lastError.message) ? lastError.message : '页面模块未能完成初始化，请通过本地服务打开或检查浏览器控制台。';
+    panel.querySelector('button').addEventListener('click', () => history.back());
     document.body.appendChild(panel);
   }
 </script>

@@ -95,8 +95,31 @@
       });
   }
 
+  function ensureCardStyle() {
+    if (document.getElementById('xwy-exploration-entry-style')) return;
+    var style = document.createElement('style');
+    style.id = 'xwy-exploration-entry-style';
+    style.textContent = [
+      '#explorationHomeCard.atelier-lab-card{margin:0 0 24px;padding:20px 24px;border:1px solid #dce1d6;border-radius:14px;background:#fffefa;box-shadow:0 1px 3px rgba(32,56,47,.05);}',
+      '.atelier-lab-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;}',
+      '.atelier-lab-eyebrow{display:block;margin-bottom:4px;font-size:12px;font-weight:500;color:#586b61;letter-spacing:.04em;}',
+      '.atelier-lab-title{margin:0;font-family:"CampusSerif","Noto Serif SC","Songti SC",serif;font-size:20px;line-height:28px;font-weight:700;color:#20382f;}',
+      '.atelier-lab-sub{margin:4px 0 0;font-size:13px;line-height:20px;color:#586b61;}',
+      '.atelier-lab-cta{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:8px 16px;border-radius:9px;background:#234333;color:#fffefa;font-size:14px;font-weight:600;text-decoration:none;transition:background-color .2s;}',
+      '.atelier-lab-cta:hover{background:#1a3528;}',
+      '.atelier-lab-pills{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px;}',
+      '.atelier-lab-pill{display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;border:1px solid #dce1d6;background:#f4f5ef;color:#20382f;font-size:13px;font-weight:500;text-decoration:none;transition:background-color .2s,border-color .2s,color .2s;}',
+      '.atelier-lab-pill:hover{border-color:#234333;background:#234333;color:#fffefa;}',
+      '.atelier-lab-recent{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:12px;border-top:1px solid #ecefe7;}',
+      '.atelier-lab-recent-chip{display:inline-flex;align-items:center;padding:6px 12px;border-radius:8px;border:1px solid #dce1d6;background:#f7f8f2;color:#20382f;font-size:12px;text-decoration:none;transition:border-color .2s,background-color .2s;}',
+      '.atelier-lab-recent-chip:hover{border-color:#234333;background:#fffefa;}'
+    ].join('');
+    document.head.appendChild(style);
+  }
+
   function injectMainSiteCard() {
     if (document.getElementById('explorationHomeCard')) return;
+    ensureCardStyle();
     var anchor = document.getElementById('campusHomeShortcuts') || document.getElementById('featureDirectory');
     if (!anchor || !anchor.parentNode) return;
 
@@ -108,7 +131,7 @@
     var head = document.createElement('div');
     head.className = 'atelier-lab-head';
     var titleWrap = document.createElement('div');
-    titleWrap.innerHTML = '<span class="atelier-lab-eyebrow">Atelier Lab · 3D PBR 仿真工坊</span><h2 class="atelier-lab-title">自主探究实验室</h2><p class="atelier-lab-sub">5 类数理物理交互仿真 · 真实材质建模 · 双轮对照 AI 解释 · 双人实时协作</p>';
+    titleWrap.innerHTML = '<span class="atelier-lab-eyebrow">3D 仿真工坊 · 自主探究</span><h2 class="atelier-lab-title">自主探究实验室</h2><p class="atelier-lab-sub">5 类数理物理交互仿真 · 真实材质建模 · 双轮对照 AI 解释 · 双人实时协作</p>';
     var enterBtn = makeLink('进入实验室 →', 'atelier-lab-cta', 'explorationCardEnter', target);
     head.appendChild(titleWrap);
     head.appendChild(enterBtn);
@@ -163,12 +186,12 @@
     if (nav && !document.getElementById('exploration-campus-entry')) {
       var link = makeLink('自主探究', 'exploration-entry', 'exploration-campus-entry');
       link.setAttribute('aria-label', '进入自主探究实验室');
-      link.style.cssText = 'display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:8px;background:#ffffff;border:1px solid #ffffff;color:#000000;text-decoration:none;font-weight:600;font-size:14px;line-height:20px;';
+      link.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:8px;background:#bad8c2;border:1px solid #bad8c2;color:#143b28;text-decoration:none;font-weight:650;';
       nav.insertBefore(link, nav.lastElementChild || null);
     }
     if (!document.getElementById('exploration-campus-entry')) {
       var fallback = makeLink('进入自主探究实验室', '', 'exploration-campus-entry');
-      fallback.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:90;padding:8px 16px;border-radius:8px;background:#ffffff;border:1px solid #ffffff;color:#000000;font:600 14px/20px Manrope,sans-serif;text-decoration:none;';
+      fallback.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:90;padding:10px 16px;border-radius:10px;background:#234333;border:1px solid #dce1d6;color:#fffefa;font:600 14px system-ui,sans-serif;text-decoration:none;';
       document.body.appendChild(fallback);
     }
   }

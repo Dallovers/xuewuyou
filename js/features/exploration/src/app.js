@@ -345,8 +345,10 @@ function renderPresetList() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'preset-item';
+    button.dataset.presetModel = preset.modelId;
+    if (preset.modelId === modelId) button.classList.add('is-current-model');
     button.title = preset.description || preset.label;
-    button.innerHTML = `<span>${escapeHtml(preset.label)}</span><span aria-hidden="true">›</span>`;
+    button.innerHTML = `<span class="preset-label">${escapeHtml(preset.label)}</span><span class="preset-arrow" aria-hidden="true">→</span>`;
     button.addEventListener('click', () => {
       sharedReadOnly = false;
       el.shareBanner.hidden = true;
@@ -406,8 +408,11 @@ function numberInput({ label, unit, min, max, step, value, display, integer }) {
   const shown = display === 'deg' ? radToDeg(value) : value;
   const decimals = integer || step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
   const shownValue = Number(shown).toFixed(decimals);
+  const unitText = display === 'deg' ? '°' : (unit || '');
+  const rangeSep = min < 0 ? ' ~ ' : '–';
+  const metaText = unitText ? `${unitText} · ${min}${rangeSep}${max}` : `${min}${rangeSep}${max}`;
   row.innerHTML = `
-    <div class="param-head"><span>${escapeHtml(label)}</span><span class="unit">${escapeHtml(display === 'deg' ? '°' : unit)} · ${min}–${max}</span></div>
+    <div class="param-head"><span>${escapeHtml(label)}</span><span class="unit">${escapeHtml(metaText)}</span></div>
     <input type="range" min="${min}" max="${max}" step="${step}" value="${shownValue}">
     <input type="number" min="${min}" max="${max}" step="${step}" value="${shownValue}">
     <div class="param-error" hidden></div>`;
@@ -500,10 +505,7 @@ function renderParamEditor() {
 
 function renderEnvEditor() {
   el.envEditor.innerHTML = '';
-  if (modelId !== 'pendulum') {
-    el.envEditor.innerHTML = '<p class="empty-hint">当前模型的环境参数为空对象 {}。</p>';
-    return;
-  }
+  if (modelId !== 'pendulum') return;
   const def = MODEL_SPECS.pendulum.environment.gravity;
   const { row, getValue } = numberInput({ ...def, value: scene.environment.gravity });
   row.querySelectorAll('input').forEach(input => input.addEventListener('change', () => {
@@ -603,6 +605,9 @@ function switchModel(next, keepName = true) {
   modelId = next;
   document.querySelectorAll('[data-model]').forEach(button => {
     button.classList.toggle('active', button.dataset.model === next);
+  });
+  document.querySelectorAll('#presetList .preset-item').forEach(button => {
+    button.classList.toggle('is-current-model', button.dataset.presetModel === next);
   });
   previousRun = null;
   samples = [];

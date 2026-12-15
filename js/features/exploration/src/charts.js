@@ -8,7 +8,7 @@
  */
 import { radToDeg } from './contract.js';
 
-const LINE_COLORS = ['#4bb586', '#e5e5e5', '#c9b98a', '#d96b66'];
+const LINE_COLORS = ['#234333', '#b5893d', '#286b70', '#b5443c'];
 
 export function createCharts({ canvas, resultBox } = {}) {
   const context = canvas ? canvas.getContext('2d') : null;
@@ -66,11 +66,11 @@ export function createCharts({ canvas, resultBox } = {}) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
     context.clearRect(0, 0, width, height);
-    context.fillStyle = '#181818';
+    context.fillStyle = '#fffefa';
     context.fillRect(0, 0, width, height);
 
     if (modelId === 'matrix2d') {
-      context.fillStyle = '#8a8a8a';
+      context.fillStyle = '#61746a';
       context.font = '13px Manrope, sans-serif';
       context.fillText('二维矩阵变换结果与秩/可逆性展示在右侧结果区', 18, 32);
       return;
@@ -79,18 +79,18 @@ export function createCharts({ canvas, resultBox } = {}) {
     if (modelId === 'surface-integral') {
       const obj = latestSample && latestSample.objects && latestSample.objects[0];
       if (!obj) {
-        context.fillStyle = '#8a8a8a';
+        context.fillStyle = '#61746a';
         context.font = '13px Manrope, sans-serif';
         context.fillText('运行后显示中点黎曼和与参考积分对照', 18, 32);
         return;
       }
       const vals = [
-        { label: `中点黎曼和 (${obj.gridN}×${obj.gridN})`, v: obj.riemannSum, color: '#4bb586' },
-        { label: '精确/参考积分值', v: obj.referenceIntegral, color: '#e5e5e5' }
+        { label: `中点黎曼和 (${obj.gridN}×${obj.gridN})`, v: obj.riemannSum, color: '#286b70' },
+        { label: '精确/参考积分值', v: obj.referenceIntegral, color: '#b5893d' }
       ];
       const maxAbs = Math.max(1, ...vals.map(x => Math.abs(x.v || 0)));
       const midX = width * 0.5;
-      context.strokeStyle = '#313131';
+      context.strokeStyle = '#dce1d6';
       context.beginPath();
       context.moveTo(midX, 24);
       context.lineTo(midX, height - 24);
@@ -100,7 +100,7 @@ export function createCharts({ canvas, resultBox } = {}) {
         const w = ((row.v || 0) / maxAbs) * (width * 0.36);
         context.fillStyle = row.color;
         context.fillRect(w >= 0 ? midX : midX + w, y, Math.abs(w), 24);
-        context.fillStyle = '#ffffff';
+        context.fillStyle = '#20382f';
         context.font = '12px Manrope, sans-serif';
         context.fillText(`${row.label}: ${formatScalar(row.v)}`, 14, y - 6);
       });
@@ -110,7 +110,7 @@ export function createCharts({ canvas, resultBox } = {}) {
     if (modelId === 'sorting') {
       const obj = latestSample && latestSample.objects && latestSample.objects[0];
       if (!obj || !Array.isArray(obj.array)) {
-        context.fillStyle = '#8a8a8a';
+        context.fillStyle = '#61746a';
         context.font = '13px Manrope, sans-serif';
         context.fillText('点击开始观察排序逐步比较与交换', 18, 32);
         return;
@@ -128,13 +128,13 @@ export function createCharts({ canvas, resultBox } = {}) {
         const x = pad.left + idx * ((width - pad.left - pad.right) / arr.length) + 3;
         const h = 14 + ((v - minV) / span) * (height - pad.top - pad.bottom - 14);
         const y = height - pad.bottom - h;
-        context.fillStyle = swapping.has(idx) ? '#d96b66' : comparing.has(idx) ? '#d4a656' : idx === obj.pivotIndex ? '#ffffff' : sorted.has(idx) ? '#4bb586' : '#5a7870';
+        context.fillStyle = swapping.has(idx) ? '#b5443c' : comparing.has(idx) ? '#c48f31' : idx === obj.pivotIndex ? '#6e527c' : sorted.has(idx) ? '#234333' : '#2f6b70';
         context.fillRect(x, y, bw, h);
-        context.fillStyle = '#b8b8b8';
+        context.fillStyle = '#42584e';
         context.font = '10px Geist Mono, monospace';
         context.fillText(String(v), x + 2, height - 10);
       });
-      context.fillStyle = '#b8b8b8';
+      context.fillStyle = '#42584e';
       context.font = '11px Manrope, sans-serif';
       context.fillText(`步骤 ${obj.stepIndex}/${obj.totalSteps} · 比较 ${obj.comparisons} · 交换 ${obj.swaps}`, 14, 15);
       return;
@@ -160,8 +160,8 @@ export function createCharts({ canvas, resultBox } = {}) {
     const x = (time) => pad.left + (Math.min(duration, time) / duration) * plotW;
     const y = (val) => pad.top + (1 - (val + yMax) / (2 * yMax)) * plotH;
 
-    context.strokeStyle = '#272727';
-    context.fillStyle = '#8a8a8a';
+    context.strokeStyle = '#e7ebe1';
+    context.fillStyle = '#61746a';
     context.font = '11px system-ui, sans-serif';
     context.lineWidth = 1;
     [yMax, yMax / 2, 0, -yMax / 2, -yMax].forEach((value) => {

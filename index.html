@@ -6,12 +6,8 @@
 <link rel="preconnect" href="https://1.94.225.173" crossorigin>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="description" content="学无忧 · 大学生备考通关平台：高等数学、线性代数、概率论真题级题库，错题复盘与 AI 讲题。">
-<meta name="theme-color" content="#000000">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23181818' stroke='%23313131' stroke-width='1.5'/%3E%3Ctext x='16' y='22' font-size='16' font-weight='600' font-family='sans-serif' text-anchor='middle' fill='%234bb586'%3E%E5%AD%A6%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#234333">
 <title>学无忧 · 大学生备考通关平台</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap">
 <script>if(window.self!==window.top&&new URLSearchParams(location.search).get('embedded')==='campus')document.documentElement.classList.add('campus-panel');</script>
 <style>.campus-panel .topbar,.campus-panel .atlas-sidebar,.campus-panel .skip-link,.campus-panel #campusHomeFeature,.campus-panel #campusHomeShortcuts{display:none!important}.campus-panel .app{max-width:none;padding:16px}.campus-panel .atlas-layout{display:block}.campus-panel #mainContent{min-width:0}.campus-panel body::before,.campus-panel body::after{display:none}</style>
 <link rel="preload" href="vendor/campus-theme/fonts/campus-serif.woff2" as="font" type="font/woff2" crossorigin>
@@ -31,7 +27,6 @@
 <link rel="stylesheet" href="css/campus-home.css?v=1">
 <link rel="stylesheet" href="css/course-directory.css?v=1">
 <link rel="stylesheet" href="css/ai-rich-text.css?v=1">
-<link rel="stylesheet" href="css/atelier-theme.css?v=1">
 <script src="vendor/katex/katex.min.js" defer></script>
 <script src="vendor/katex/contrib/auto-render.min.js" defer></script>
   <!-- PDF.js 用于 AI 划词模式 -->
@@ -49,10 +44,6 @@
     <span style="font-size:0.72rem;color:var(--muted);letter-spacing:0.2em;" aria-hidden="true">XUE WU YOU</span>
     <span class="atlas-brand-badge">你的学习校园</span>
     <div class="spacer"></div>
-    <select id="uiThemeSelect" class="ui-theme-select" aria-label="界面外观">
-      <option value="dark" selected>曜黑</option>
-      <option value="light">浅纸</option>
-    </select>
     <button class="btn ghost atlas-menu-toggle" id="atlasMenuToggle" type="button" aria-expanded="false" aria-controls="atlasSidebar">导航</button>
     <button class="nick" id="nickBtn" aria-label="账号与昵称">玩家：<b id="nickName">未设置</b></button>
     <button class="nick logout" id="topLogoutBtn" aria-label="退出登录" style="display:none;" title="退出登录：云端账号退出保留数据；本地体验则清除本机档案回注册页">退出登录</button>
@@ -201,11 +192,7 @@
       <button type="button" data-nav="rooms"><strong>自习室</strong><span>和同伴一起专注</span></button>
       <button type="button" data-nav="community" data-community-entry="friends"><strong>学习搭子</strong><span>找到同行的同学</span></button>
     </nav>
-    <section id="homeTaglineReveal" class="tagline-reveal-band" aria-label="产品主张">
-      <span class="tagline-reveal-eyebrow">BUILT FOR DEEP STUDY</span>
-      <p class="tagline-reveal-copy"><span class="tagline-word">把抽象公式</span><span class="tagline-word">变成触手可及的</span><span class="tagline-word">三维实验现场，</span><br><span class="tagline-word">让每一次推演、</span><span class="tagline-word">复盘与同行</span><span class="tagline-word">都清晰留痕。</span></p>
-    </section>
-    <section id="campusAtlas" class="atlas-workspace" data-reveal aria-labelledby="campusProgressTitle"></section>
+    <section id="campusAtlas" class="atlas-workspace" aria-labelledby="campusProgressTitle"></section>
     <details class="feature-directory" id="featureDirectory">
       <summary>全部功能入口<span>查看课程目录、学情报告、AI 助手等功能</span></summary>
       <div class="feature-directory-grid">
@@ -1104,7 +1091,6 @@
 <script src="js/campus-hub-entry.js?v=2" defer></script>
 <!-- 自主探究工作区入口（新增文件，不改动现有业务） -->
 <script src="js/features/exploration/entry-inject.js" defer></script>
-<script src="js/ui-motion.js?v=1" defer></script>
 </body>
 </html>
 

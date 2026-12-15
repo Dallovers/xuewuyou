@@ -9,10 +9,10 @@
  */
 import * as THREE from 'three';
 
-const SELECT_COLOR = 0x4bb586;
-const VECTOR_COLOR = 0x4bb586;
-const RESULT_COLOR = 0xffffff;
-const BOB_PALETTE = [0xd4a656, 0x4bb586, 0xc9d1d9, 0xd96b66];
+const SELECT_COLOR = 0xb5893d;
+const VECTOR_COLOR = 0x234333;
+const RESULT_COLOR = 0xb5443c;
+const BOB_PALETTE = [0xc99636, 0x245642, 0x286b70, 0xb5443c];
 
 function assetUrl(relative) {
   if (typeof document !== 'undefined' && document.baseURI) {
@@ -21,16 +21,16 @@ function assetUrl(relative) {
   return relative;
 }
 
-function makeLabel(text, color = '#ffffff', scaleX = 1.55) {
+function makeLabel(text, color = '#20382f', scaleX = 1.55) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 72;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(24,24,24,0.92)';
+  ctx.fillStyle = 'rgba(255,254,250,0.95)';
   ctx.beginPath();
   ctx.roundRect(6, 8, 244, 56, 14);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+  ctx.strokeStyle = 'rgba(32,56,47,0.22)';
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.font = '600 28px Manrope, system-ui, sans-serif';
@@ -50,15 +50,15 @@ function makeValueLabel(text) {
   canvas.width = 144;
   canvas.height = 76;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgba(24,24,24,0.94)';
+  ctx.fillStyle = 'rgba(255,254,250,0.97)';
   ctx.beginPath();
   ctx.roundRect(6, 6, 132, 64, 14);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+  ctx.strokeStyle = 'rgba(32,56,47,0.34)';
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.font = '700 38px Manrope, system-ui, sans-serif';
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#20382f';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(text), 72, 39);
@@ -145,7 +145,7 @@ function surfaceHeight(fnId, x, y) {
 function createStudioEnvironment(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x181818);
+  envScene.background = new THREE.Color(0xf4f2eb);
 
   const addPanel = (color, pos, rot, size) => {
     const mesh = new THREE.Mesh(
@@ -156,11 +156,10 @@ function createStudioEnvironment(renderer) {
     mesh.rotation.set(...rot);
     envScene.add(mesh);
   };
-  // 暗棚高光柔光箱：顶置主柔光 + 右侧暖金补光 + 左侧冷银轮廓光
   addPanel(0xffffff, [0, 8, 2], [Math.PI / 2, 0, 0], [16, 12]);
-  addPanel(0xfff1d6, [8, 4, 4], [0, -Math.PI / 2, 0], [12, 8]);
-  addPanel(0xdce8e4, [-8, 4, -3], [0, Math.PI / 2, 0], [12, 8]);
-  addPanel(0x6b5a46, [0, -5, 0], [-Math.PI / 2, 0, 0], [18, 18]);
+  addPanel(0xfff4e0, [8, 4, 4], [0, -Math.PI / 2, 0], [12, 8]);
+  addPanel(0xe6efe8, [-8, 4, -3], [0, Math.PI / 2, 0], [12, 8]);
+  addPanel(0xcbb394, [0, -5, 0], [-Math.PI / 2, 0, 0], [18, 18]);
 
   const target = pmrem.fromScene(envScene, 0.04);
   pmrem.dispose();
@@ -177,15 +176,15 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     return { syncScene() {}, updateSample() {}, setSelected() {}, resize() {}, render() {}, dispose() {}, available: false };
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setClearColor(0x181818, 1);
+  renderer.setClearColor(0xf4f2eb, 1);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog(0x181818, 18, 34);
+  scene.fog = new THREE.Fog(0xf4f2eb, 19, 36);
 
   const envRT = createStudioEnvironment(renderer);
   scene.environment = envRT.texture;
@@ -459,15 +458,15 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     const scale = 0.62;
     const baseY = 2.4;
 
-    // 烟熏光学玻璃坐标板 + 阳极氧化暗灰外框
+    // 磨砂光学玻璃坐标板 + 深柏绿阳极氧化外框
     const boardMat = new THREE.MeshPhysicalMaterial({
-      color: 0x1f2422,
+      color: 0xfffefa,
       roughness: 0.16,
-      metalness: 0.12,
+      metalness: 0.04,
       transmission: 0.14,
       transparent: true,
       opacity: 0.94,
-      clearcoat: 0.8
+      clearcoat: 0.7
     });
     const board = new THREE.Mesh(new THREE.BoxGeometry(7.2, 4.6, 0.08), boardMat);
     board.position.set(0, baseY, -0.04);
@@ -475,7 +474,7 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     board.receiveShadow = true;
     group.add(board);
 
-    const frameMat = new THREE.MeshStandardMaterial({ map: metalMap, color: 0x3b4240, roughness: 0.28, metalness: 0.86 });
+    const frameMat = new THREE.MeshStandardMaterial({ map: metalMap, color: 0x234333, roughness: 0.34, metalness: 0.76 });
     const topBar = new THREE.Mesh(new THREE.BoxGeometry(7.42, 0.12, 0.14), frameMat);
     topBar.position.set(0, baseY + 2.34, -0.03);
     topBar.castShadow = true;
@@ -491,7 +490,7 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
       group.add(sideBar);
     });
 
-    const footMat = new THREE.MeshStandardMaterial({ map: metalMap, color: 0x525a58, roughness: 0.26, metalness: 0.88 });
+    const footMat = new THREE.MeshStandardMaterial({ map: metalMap, color: 0x52635b, roughness: 0.28, metalness: 0.84 });
     [-2.8, 2.8].forEach((fx) => {
       const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, 0.24, 24), footMat);
       foot.position.set(fx, 0.12, 0);
@@ -499,14 +498,14 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
       group.add(foot);
     });
 
-    const grid2d = new THREE.GridHelper(6.6, 16, 0x525252, 0x313131);
+    const grid2d = new THREE.GridHelper(6.6, 16, 0x7d8c83, 0xdce1d6);
     grid2d.rotation.x = Math.PI / 2;
     grid2d.scale.set(1, 1, 4.2 / 6.6);
     grid2d.position.set(0, baseY, 0.01);
     group.add(grid2d);
 
-    group.add(arrow([0, baseY], [3.2, baseY], 0x9b9b9b, 0.9));
-    group.add(arrow([0, baseY], [0, baseY + 2.1], 0x9b9b9b, 0.9));
+    group.add(arrow([0, baseY], [3.2, baseY], 0x234333, 0.9));
+    group.add(arrow([0, baseY], [0, baseY + 2.1], 0x234333, 0.9));
 
     // 单位正方形变换后的半透明面积多边形
     const areaGeo = new THREE.BufferGeometry();
@@ -680,8 +679,8 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     const dx = ((xMax - xMin) / gridN) * scale;
     const dy = ((yMax - yMin) / gridN) * scale;
     const colGeo = new THREE.BoxGeometry(Math.max(0.03, dx * 0.88), 1, Math.max(0.03, dy * 0.88));
-    const posMat = new THREE.MeshPhysicalMaterial({ color: 0x4bb586, roughness: 0.22, metalness: 0.18, transparent: true, opacity: 0.68 });
-    const negMat = new THREE.MeshPhysicalMaterial({ color: 0xd96b66, roughness: 0.22, metalness: 0.18, transparent: true, opacity: 0.68 });
+    const posMat = new THREE.MeshPhysicalMaterial({ color: 0x286b70, roughness: 0.24, metalness: 0.16, transparent: true, opacity: 0.64 });
+    const negMat = new THREE.MeshPhysicalMaterial({ color: 0xb5443c, roughness: 0.24, metalness: 0.16, transparent: true, opacity: 0.64 });
     const prisms = [];
     for (let i = 0; i < gridN; i += 1) {
       const cx = xMin + (i + 0.5) * ((xMax - xMin) / gridN);
@@ -724,7 +723,7 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
     const bars = [];
     const barW = Math.max(0.24, spacing * 0.64);
     for (let i = 0; i < count; i += 1) {
-      const mat = new THREE.MeshPhysicalMaterial({ color: 0x5a7870, roughness: 0.2, metalness: 0.52, clearcoat: 0.78 });
+      const mat = new THREE.MeshPhysicalMaterial({ color: 0x2f6b70, roughness: 0.22, metalness: 0.48, clearcoat: 0.72 });
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(barW, 1, 0.42), mat);
       mesh.position.set(startX + i * spacing, 0.64, 0);
       mesh.castShadow = true;
@@ -836,11 +835,11 @@ export function createView3D({ canvas, onSelect, onDragAngle, onDragEnd, onError
           b.mesh.scale.y = h;
           const lift = swapping.has(idx) ? 0.18 : (comparing.has(idx) ? 0.08 : 0);
           b.mesh.position.y = 0.14 + h / 2 + lift;
-          let color = 0x5a7870;
-          if (swapping.has(idx)) color = 0xd96b66;
-          else if (comparing.has(idx)) color = 0xd4a656;
-          else if (idx === item.pivotIndex) color = 0xe5e5e5;
-          else if (sorted.has(idx)) color = 0x4bb586;
+          let color = 0x2f6b70;
+          if (swapping.has(idx)) color = 0xb5443c;
+          else if (comparing.has(idx)) color = 0xc48f31;
+          else if (idx === item.pivotIndex) color = 0x6e527c;
+          else if (sorted.has(idx)) color = 0x234333;
           b.mesh.material.color.setHex(color);
           b.badge.position.y = 0.14 + h + lift + 0.3;
           if (b.lastVal !== val) {
